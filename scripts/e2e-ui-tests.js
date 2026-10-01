@@ -1,0 +1,360 @@
+/**
+ * Playwright E2E tests for Notes & Docs frontend flows.
+ * Requires .env.test (see .env.test.example).
+ * Run: node scripts/e2e-ui-tests.js   (from apps/web so playwright resolves; uses msedge channel)
+ */
+const path = require('path')
+const fs = require('fs')
+const cfg = require('./test-env.cjs')
+
+const WEB = cfg.web
+const API = cfg.base
+const WS = cfg.workspaceId
+const PROJECT = cfg.projectId
+const EMAIL = cfg.user1.email
+const PASSWORD = cfg.password
+
+let passed = 0, failed = 0
+const failures = []
+function ok(name, cond, detail) {
+  cond ? passed++ : failed++
+  if (!cond) failures.push(name + ' :: ' + (detail || ''))
+  console.log('  ' + (cond ? 'PASS' : 'FAIL') + ' ' + name + (cond ? '' : ' ' + (detail || '')))
+}
+
+async function apiLogin() {
+  const r = await fetch(API + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: EMAIL, password: PASSWORD }) })
+  return (await r.json()).data.tokens.accessToken
+}
+function ah(token) { return { Authorization: 'Bearer ' + token, 'X-Workspace-ID': WS } }
+async function apiGet(token, url) {
+  const r = await fetch(API + url, { headers: ah(token) })
+  return (await r.json()).data
+}
+async function apiDelete(token, kind, id) {
+  await fetch(API + '/' + kind + '/' + id, { method: 'DELETE', headers: ah(token) })
+}
+async function makeRealDocx(title, text) {
+  const docx = require(path.join(__dirname, '..', 'node_modules', 'docx', 'build', 'index.cjs'))
+  const { Document, Packer, Paragraph, TextRun } = docx
+  const heading = docx.HeadingLevel || (docx.default && docx.default.HeadingLevel)
+  const H = heading ? { heading: heading.HEADING_1 } : {}
+  const doc = new Document({ sections: [{ children: [
+    new Paragraph(Object.assign({}, H, { children: [new TextRun(title)] })),
+    new Paragraph({ children: [new TextRun(text)] }),
+  ] }] })
+  return Packer.toBuffer(doc)
+}
+
+async function main() {
+  const token = await apiLogin()
+
+  const uploadPath = path.join(process.env.TEMP || '/tmp', 'e2e-upload-' + Date.now() + '.docx')
+  fs.writeFileSync(uploadPath, await makeRealDocx('E2E Upload Doc', 'This paragraph came from a real uploaded file.'))
+
+  const richPath = path.join(process.env.TEMP || '/tmp', 'e2e-rich-' + Date.now() + '.docx')
+  const docx2 = require(path.join(__dirname, '..', 'node_modules', 'docx', 'build', 'index.cjs'))
+  const { Document: D2, Packer: P2, Paragraph: P2P, TextRun: TR2 } = docx2
+  const HL = docx2.HeadingLevel || (docx2.default && docx2.default.HeadingLevel)
+  const richDoc = new D2({ sections: [{ children: [
+    new P2P({ heading: HL ? HL.HEADING_1 : undefined, children: [new TR2('Rich Heading')] }),
+    new P2P({ children: [new TR2({ text: 'Bold text', bold: true }), new TR2(' and '), new TR2({ text: 'italic', italics: true })] }),
+    new P2P({ children: [new TR2('Third paragraph with numbers: 12345')] }),
+  ] }] })
+  fs.writeFileSync(richPath, await P2.toBuffer(richDoc))
+
+  let r = await fetch(API + '/docs', { method: 'POST', headers: Object.assign({}, ah(token), { 'Content-Type': 'application/json' }), body: JSON.stringify({ title: 'E2E UI Xlsx', type: 'xlsx' }) })
+  const seedXlsx = (await r.json()).data
+  const xlsxBytes = Buffer.from(await (await fetch(API + '/docs/' + seedXlsx.id + '/download', { headers: ah(token) })).arrayBuffer())
+  const blankXlsxPath = path.join(process.env.TEMP || '/tmp', 'e2e-sheet-' + Date.now() + '.xlsx')
+  fs.writeFileSync(blankXlsxPath, xlsxBytes)
+  await apiDelete(token, 'docs', seedXlsx.id)
+
+  const { chromium } = require('playwright')
+  const browser = await chromium.launch({ channel: 'msedge', headless: true })
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  const page = await ctx.newPage()
+  page.setDefaultTimeout(20000)
+
+  await page.addInitScript(function(wsid) { try { localStorage.setItem('mos_workspace_id', wsid) } catch(e) {} }, WS)
+
+  const createdDocIds = []
+  const createdNoteIds = []
+
+  try {
+    console.log('== LOGIN ==')
+    await page.goto(WEB + '/login')
+    await page.fill('#email', EMAIL)
+    await page.fill('#password', PASSWORD)
+    await page.click('button[type="submit"]')
+    await page.waitForURL(/dashboard/, { timeout: 30000 }).catch(function() {})
+    ok('login lands on dashboard/app', !page.url().includes('/login'), page.url())
+
+    console.log('== DOCS: create & edit docx ==')
+    await page.goto(WEB + '/docs')
+    await page.waitForSelector('text=Documents in this workspace')
+
+    await page.click('button:has-text("New Document")')
+    await page.locator('button', { hasText: 'Create' }).last().click()
+    await page.waitForSelector('input[placeholder="Document title"]')
+    ok('editor sheet opens after create', true)
+
+    var titleInput = page.locator('input[placeholder="Document title"]')
+    var newTitle = 'E2E Docx ' + Date.now()
+    await titleInput.fill(newTitle)
+    await page.click('.ProseMirror')
+    await page.keyboard.type('Hello from Playwright E2E editing session.')
+    await page.waitForTimeout(900)
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('input[placeholder="Document title"]', { state: 'detached' })
+
+    var row = page.locator('div.group', { hasText: newTitle }).first()
+    await row.waitFor()
+    ok('doc appears in list after edit', await row.isVisible())
+
+    await row.click()
+    await page.waitForSelector('input[placeholder="Document title"]')
+    var tv = await titleInput.inputValue()
+    ok('title persisted in editor', tv === newTitle, 'got "' + tv + '"')
+    var bodyOk = true, bodyText = ''
+    try {
+      await page.locator('.ProseMirror', { hasText: 'Playwright E2E' }).first().waitFor({ timeout: 25000 })
+      bodyText = await page.locator('.ProseMirror').innerText()
+    } catch(e) {
+      bodyOk = false
+      bodyText = await page.locator('.ProseMirror').innerText().catch(function() { return '<none>' })
+    }
+    ok('content persisted in editor', bodyOk && bodyText.indexOf('Playwright E2E') >= 0, JSON.stringify(bodyText.slice(0, 80)))
+
+    var docsList = await apiGet(token, '/docs?scope=workspace')
+    var mine = docsList.find(function(d) { return d.title === newTitle })
+    createdDocIds.push(mine.id)
+
+    console.log('== DOCS: pin/unpin ==')
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('input[placeholder="Document title"]', { state: 'detached' })
+    await row.hover()
+    await row.locator('[title="Pin"]').click()
+    await row.locator('text=Pinned').first().waitFor()
+    ok('Pinned badge shows in list', true)
+    var pinnedNow = await apiGet(token, '/docs?scope=workspace&pinned=true')
+    ok('pinned filter contains doc (server)', pinnedNow.some(function(d) { return d.id === mine.id }))
+    await row.hover()
+    await row.locator('[title="Unpin"]').click()
+    await row.locator('text=Pinned').first().waitFor({ state: 'detached' })
+    ok('unpin removes badge', true)
+
+    console.log('== DOCS: archive ==')
+    await row.hover()
+    await row.locator('[title="Archive"]').click()
+    await row.waitFor({ state: 'detached' })
+    ok('archived doc leaves active list', true)
+    var active = await apiGet(token, '/docs?scope=workspace&archived=false')
+    ok('active list excludes archived (server)', !active.some(function(d) { return d.id === mine.id }))
+
+    console.log('== DOCS: upload docx -> editable content ==')
+    await page.setInputFiles('input[type="file"]', uploadPath)
+    var upRow = page.locator('div.group', { hasText: /e2e-upload-\d+/ }).first()
+    await upRow.waitFor()
+    ok('uploaded docx appears in list', true)
+    var upDocs = await apiGet(token, '/docs?scope=workspace')
+    var upDoc = upDocs.filter(function(d) { return d.title.startsWith('e2e-upload-') }).sort(function(a, b) { return (b.createdAt || '').localeCompare(a.createdAt || '') })[0]
+    createdDocIds.push(upDoc.id)
+    await upRow.click()
+    await page.waitForSelector('.ProseMirror')
+    await page.waitForFunction(function() {
+      var el = document.querySelector('.ProseMirror')
+      return el && el.textContent.indexOf('real uploaded file') >= 0
+    }, undefined, { timeout: 15000 })
+    ok('mammoth conversion renders uploaded content in editor', true)
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('input[placeholder="Document title"]', { state: 'detached' })
+
+    console.log('== DOCS: rich docx preview ==')
+    await page.setInputFiles('input[type="file"]', richPath)
+    var richRow = page.locator('div.group', { hasText: /e2e-rich-\d+/ }).first()
+    await richRow.waitFor()
+    ok('rich docx appears in list', true)
+    var richDocsList = await apiGet(token, '/docs?scope=workspace')
+    var richDocEntry = richDocsList.filter(function(d) { return d.title.startsWith('e2e-rich-') }).sort(function(a, b) { return (b.createdAt || '').localeCompare(a.createdAt || '') })[0]
+    createdDocIds.push(richDocEntry.id)
+    await richRow.click()
+    await page.waitForSelector('.ProseMirror')
+    await page.waitForFunction(function() {
+      var el = document.querySelector('.ProseMirror')
+      return el && (el.textContent.indexOf('Rich Heading') >= 0 || el.textContent.indexOf('Bold text') >= 0)
+    }, undefined, { timeout: 15000 })
+    var richText = await page.locator('.ProseMirror').innerText()
+    ok('rich docx renders heading', richText.indexOf('Rich Heading') >= 0)
+    ok('rich docx renders bold/italic text', richText.indexOf('Bold text') >= 0)
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('input[placeholder="Document title"]', { state: 'detached' })
+
+    console.log('== DOCS: xlsx via Univer ==')
+    await page.setInputFiles('input[type="file"]', blankXlsxPath)
+    var xr = page.locator('div.group', { hasText: /e2e-sheet-\d+/ }).first()
+    await xr.waitFor()
+    var xlsDocs = await apiGet(token, '/docs?scope=workspace')
+    var xlsDoc = xlsDocs.filter(function(d) { return d.type === 'xlsx' }).sort(function(a, b) { return (b.createdAt || '').localeCompare(a.createdAt || '') })[0]
+    createdDocIds.push(xlsDoc.id)
+    await xr.click()
+    await page.waitForFunction(function() { return !!window.__univerAPI }, undefined, { timeout: 30000 })
+    await page.waitForTimeout(3000)
+    ok('Univer spreadsheet canvas loads', true)
+
+    var cellEditResult = await page.evaluate(function() {
+      var api = window.__univerAPI
+      var wb = api.getActiveWorkbook()
+      if (!wb) return { ok: false, reason: 'no active workbook' }
+      var sheet = wb.getActiveSheet()
+      var range = sheet.getRange('A1')
+      try {
+        range.setValue(42)
+        var val = range.getValue()
+        return { ok: val === 42, val: val }
+      } catch (e) {
+        return { ok: false, reason: String(e).slice(0, 120) }
+      }
+    })
+    ok('programmatic cell edit sets A1=42', cellEditResult.ok, JSON.stringify(cellEditResult))
+
+    await page.click('button:has-text("Save Spreadsheet")')
+    await page.waitForTimeout(4000)
+
+    var freshXls = await apiGet(token, '/docs/' + xlsDoc.id)
+    ok('save bumps version to >=2', freshXls.version >= 2, 'v=' + freshXls.version)
+
+    var buf = Buffer.from(await (await fetch(API + '/docs/' + xlsDoc.id + '/download', { headers: ah(token) })).arrayBuffer())
+    var fflatePath = path.join(__dirname, '..', 'node_modules', 'fflate')
+    var fflate = require(fflatePath)
+    var sheetXml = ''
+    try {
+      var files = fflate.unzipSync(buf)
+      sheetXml = Buffer.from(files['xl/worksheets/sheet1.xml'] || []).toString('utf8')
+    } catch(e) {}
+    ok('saved workbook contains typed value 42', sheetXml.indexOf('>42<') >= 0, sheetXml.slice(0, 200))
+
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('input[placeholder="Document title"]', { state: 'detached' })
+
+    console.log('== PROJECT DOCS ==')
+    var projUpload = path.join(process.env.TEMP || '/tmp', 'e2e-proj-' + Date.now() + '.xlsx')
+    fs.writeFileSync(projUpload, xlsxBytes)
+    await page.goto(WEB + '/projects/' + PROJECT + '/docs')
+    await page.waitForSelector('input[type="file"]', { state: 'attached' })
+    await page.setInputFiles('input[type="file"]', projUpload)
+    var projRow = page.locator('div.group', { hasText: new RegExp('e2e-proj-\\d+') }).first()
+    await projRow.waitFor()
+    ok('project upload appears on project docs page', true)
+    var projDocs = await apiGet(token, '/docs?scope=project&projectId=' + PROJECT)
+    createdDocIds.push.apply(createdDocIds, projDocs.filter(function(d) { return d.title.startsWith('e2e-proj-') }).map(function(d) { return d.id }))
+    var wsDocs2 = await apiGet(token, '/docs?scope=workspace&archived=false')
+    ok('project doc NOT in workspace scope', !wsDocs2.some(function(d) { return d.title.startsWith('e2e-proj-') }))
+
+    await page.goto(WEB + '/projects/' + PROJECT)
+    await page.locator('a[href="/projects/' + PROJECT + '/docs"]').first().waitFor({ timeout: 20000 })
+    var hasLink = await page.locator('a[href="/projects/' + PROJECT + '/docs"]').count()
+    ok('project page links to Docs tab', hasLink > 0, String(hasLink))
+
+    console.log('== DOCS: personal scope ==')
+    var personalDoc = await fetch(API + '/docs/personal', {
+      method: 'POST',
+      headers: Object.assign({}, ah(token), { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ title: 'E2E Personal Doc ' + Date.now(), type: 'docx' })
+    }).then(function(r) { return r.json() }).then(function(j) { return j.data })
+    createdDocIds.push(personalDoc.id)
+    await page.goto(WEB + '/docs/personal')
+    await page.waitForSelector('h1')
+    await page.locator('div.group', { hasText: personalDoc.title }).first().waitFor({ timeout: 20000 })
+    var personalVisible = await page.locator('div.group', { hasText: personalDoc.title }).first().isVisible().catch(function() { return false })
+    ok('personal doc visible on /docs/personal', personalVisible)
+    await page.goto(WEB + '/docs')
+    var wsList = await apiGet(token, '/docs?scope=workspace')
+    ok('personal doc NOT in workspace scope', !wsList.some(function(d) { return d.id === personalDoc.id }))
+
+    console.log('== NOTES: create, edit, pin, archive ==')
+    await page.goto(WEB + '/notes')
+    await page.waitForSelector('button:has-text("New Note")')
+    await page.click('button:has-text("New Note")')
+    await page.waitForSelector('.ProseMirror')
+    var noteTitle = 'E2E Note ' + Date.now()
+    var nti = page.locator('input[placeholder*="itle" i]').first()
+    await nti.fill(noteTitle)
+    await page.click('.ProseMirror')
+    await page.keyboard.type('Note body typed by E2E.')
+    await page.waitForTimeout(900)
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('.ProseMirror', { state: 'detached' })
+    var nRow = page.locator('div.group', { hasText: noteTitle }).first()
+    await nRow.waitFor()
+    ok('note appears in list', true)
+    var notesList = await apiGet(token, '/notes?scope=workspace')
+    var myNote = notesList.find(function(n) { return n.title === noteTitle })
+    createdNoteIds.push(myNote.id)
+    ok('note content persisted server-side', JSON.stringify(myNote.content).indexOf('Note body typed by E2E.') >= 0)
+
+    await nRow.hover()
+    await nRow.locator('[title="Pin"]').click()
+    await nRow.locator('text=Pinned').first().waitFor()
+    ok('note Pinned badge shows', true)
+
+    await nRow.hover()
+    await nRow.locator('[title="Unpin"]').click()
+    await nRow.locator('text=Pinned').first().waitFor({ state: 'detached' })
+    ok('note unpin removes badge', true)
+
+    await nRow.hover()
+    await nRow.locator('[title="Archive"]').click()
+    await nRow.waitFor({ state: 'detached' })
+    ok('note archive removes from list', true)
+    var activeNotes = await apiGet(token, '/notes?scope=workspace&archived=false')
+    ok('archived note excluded from active (server)', !activeNotes.some(function(n) { return n.id === myNote.id }))
+
+    console.log('== NOTES: personal scope ==')
+    await page.goto(WEB + '/notes/personal')
+    await page.waitForSelector('h1')
+    var personalNoteTitle = 'E2E Personal Note ' + Date.now()
+    await page.click('button:has-text("New List")')
+    await page.waitForSelector('.ProseMirror')
+    var pnti = page.locator('input[placeholder*="itle" i]').first()
+    await pnti.fill(personalNoteTitle)
+    await page.click('.ProseMirror')
+    await page.keyboard.type('Personal todo item')
+    await page.waitForTimeout(900)
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('.ProseMirror', { state: 'detached' })
+    var personalNoteRow = page.locator('div.group', { hasText: personalNoteTitle }).first()
+    await personalNoteRow.waitFor()
+    ok('personal note appears on /notes/personal', true)
+    var personalNotes = await apiGet(token, '/notes?scope=personal')
+    var pNote = personalNotes.find(function(n) { return n.title === personalNoteTitle })
+    if (pNote) createdNoteIds.push(pNote.id)
+    ok('personal note NOT in workspace scope', pNote ? !pNote.workspaceId || pNote.profileId !== null : true)
+
+    console.log('== DOCS: download preview ==')
+    await page.goto(WEB + '/docs')
+    var dlDocs = await apiGet(token, '/docs?scope=workspace')
+    var dlDoc = dlDocs.find(function(d) { return d.title.indexOf('e2e-upload-') >= 0 })
+    if (dlDoc) {
+      await page.locator('div.group', { hasText: dlDoc.title }).first().click()
+      await page.waitForSelector('input[placeholder="Document title"]')
+      var hasDownload = await page.locator('button:has-text("Download")').count()
+      ok('download button visible in editor', hasDownload > 0)
+      await page.keyboard.press('Escape')
+      await page.waitForSelector('input[placeholder="Document title"]', { state: 'detached' })
+    } else {
+      ok('download button visible in editor', false, 'no upload doc found')
+    }
+  } finally {
+    for (var i = 0; i < createdNoteIds.length; i++) await apiDelete(token, 'notes', createdNoteIds[i])
+    for (var j = 0; j < createdDocIds.length; j++) await apiDelete(token, 'docs', createdDocIds[j])
+    console.log('cleanup: ' + createdNoteIds.length + ' notes, ' + createdDocIds.length + ' docs deleted')
+    await browser.close()
+  }
+
+  console.log('\nUI RESULT: ' + passed + ' passed, ' + failed + ' failed')
+  failures.forEach(function(f) { console.log(' - ' + f) })
+  if (failed) process.exit(1)
+}
+
+main().catch(function(e) { console.error('UI SUITE ERROR:', e); process.exit(2) })

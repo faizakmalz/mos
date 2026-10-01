@@ -1,0 +1,9 @@
+import { SetMetadata } from '@nestjs/common'
+
+export const IS_PUBLIC_KEY = 'isPublic'
+
+/**
+ * Mark a route as publicly accessible — skips JWT authentication.
+ * Use on auth endpoints: /auth/login, /auth/register, /auth/refresh
+ */
+export const Public = () => SetMetadata(IS_PUBLIC_KEY, true)

@@ -1,0 +1,138 @@
+import {
+  Controller,
+  Get,
+  Post,
+  Patch,
+  Delete,
+  Param,
+  Body,
+  Query,
+  ParseUUIDPipe,
+} from '@nestjs/common'
+import { ApiTags, ApiOperation, ApiBearerAuth, ApiHeader, ApiQuery } from '@nestjs/swagger'
+import { TaskService } from './task.service'
+import { CreateTaskDto } from './dto/create-task.dto'
+import { UpdateTaskDto } from './dto/update-task.dto'
+import { MoveTaskDto } from './dto/move-task.dto'
+import { CurrentUser } from '../../common/auth/decorators/current-user.decorator'
+import { WorkspaceId } from '../../common/auth/decorators/workspace.decorator'
+import { RequirePermissions } from '../../common/auth/decorators/permissions.decorator'
+import { PERMISSIONS } from '../../common/auth/permissions.constants'
+import { successResponse } from '../../common/responses/response.helper'
+
+@ApiTags('Tasks')
+@ApiBearerAuth()
+@ApiHeader({ name: 'X-Workspace-ID', required: true })
+@Controller('tasks')
+export class TaskController {
+  constructor(private readonly taskService: TaskService) {}
+
+  @Post()
+  @RequirePermissions(PERMISSIONS.task.create)
+  @ApiOperation({ summary: 'Create task' })
+  async create(
+    @WorkspaceId() workspaceId: string,
+    @CurrentUser('sub') userId: string,
+    @Body() dto: CreateTaskDto,
+  ) {
+    const task = await this.taskService.create(workspaceId, userId, dto)
+    return successResponse(task, 'Task created')
+  }
+
+  @Get()
+  @RequirePermissions(PERMISSIONS.task.read)
+  @ApiOperation({ summary: 'List tasks' })
+  @ApiQuery({ name: 'projectId', required: false })
+  @ApiQuery({ name: 'status', required: false })
+  @ApiQuery({ name: 'assigneeId', required: false })
+  @ApiQuery({ name: 'reviewerId', required: false })
+  @ApiQuery({ name: 'search', required: false })
+  async findAll(
+    @WorkspaceId() workspaceId: string,
+    @Query('projectId') projectId?: string,
+    @Query('status') status?: string,
+    @Query('assigneeId') assigneeId?: string,
+    @Query('reviewerId') reviewerId?: string,
+    @Query('search') search?: string,
+  ) {
+    const tasks = await this.taskService.findAll(workspaceId, projectId, { status, assigneeId, reviewerId, search })
+    return successResponse(tasks)
+  }
+
+  @Get(':id')
+  @RequirePermissions(PERMISSIONS.task.read)
+  @ApiOperation({ summary: 'Get task' })
+  async findOne(
+    @Param('id', ParseUUIDPipe) id: string,
+    @WorkspaceId() workspaceId: string,
+  ) {
+    const task = await this.taskService.findOne(id, workspaceId)
+    return successResponse(task)
+  }
+
+  @Patch(':id')
+  @RequirePermissions(PERMISSIONS.task.update)
+  @ApiOperation({ summary: 'Update task' })
+  async update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @WorkspaceId() workspaceId: string,
+    @CurrentUser('sub') userId: string,
+    @Body() dto: UpdateTaskDto,
+  ) {
+    const task = await this.taskService.update(id, workspaceId, userId, dto)
+    return successResponse(task, 'Task updated')
+  }
+
+  @Patch(':id/move')
+  @RequirePermissions(PERMISSIONS.task.move)
+  @ApiOperation({ summary: 'Move task (change status/position)' })
+  async move(
+    @Param('id', ParseUUIDPipe) id: string,
+    @WorkspaceId() workspaceId: string,
+    @CurrentUser('sub') userId: string,
+    @Body() dto: MoveTaskDto,
+  ) {
+    const task = await this.taskService.move(id, workspaceId, userId, {
+      status: dto.status,
+      workflowStateId: dto.workflowStateId,
+      position: dto.position,
+    })
+    return successResponse(task, 'Task moved')
+  }
+
+  @Patch(':id/status')
+  @RequirePermissions(PERMISSIONS.task.status_change)
+  @ApiOperation({ summary: 'Update task status' })
+  async updateStatus(
+    @Param('id', ParseUUIDPipe) id: string,
+    @WorkspaceId() workspaceId: string,
+    @CurrentUser('sub') userId: string,
+    @Body('status') status: string,
+  ) {
+    const task = await this.taskService.updateStatus(id, workspaceId, userId, status)
+    return successResponse(task, 'Status updated')
+  }
+
+  @Delete(':id')
+  @RequirePermissions(PERMISSIONS.task.delete)
+  @ApiOperation({ summary: 'Delete task' })
+  async delete(
+    @Param('id', ParseUUIDPipe) id: string,
+    @WorkspaceId() workspaceId: string,
+    @CurrentUser('sub') userId: string,
+  ) {
+    await this.taskService.delete(id, workspaceId, userId)
+    return successResponse(null, 'Task deleted')
+  }
+
+  @Get(':id/subtasks')
+  @RequirePermissions(PERMISSIONS.task.read)
+  @ApiOperation({ summary: 'Get subtasks' })
+  async getSubtasks(
+    @Param('id', ParseUUIDPipe) id: string,
+    @WorkspaceId() workspaceId: string,
+  ) {
+    const subtasks = await this.taskService.getSubtasks(id, workspaceId)
+    return successResponse(subtasks)
+  }
+}

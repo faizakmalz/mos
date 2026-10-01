@@ -1,0 +1,157 @@
+import axios, { type AxiosInstance, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
+
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001'
+
+export const TOKEN_KEYS = {
+  ACCESS: 'mos_access_token',
+  REFRESH: 'mos_refresh_token',
+  WORKSPACE: 'mos_workspace_id',
+} as const
+
+/**
+ * Event dispatched on window when API client detects a
+ * BAD_REQUEST due to missing workspace context — app shell can redirect.
+ */
+export const WORKSPACE_REQUIRED_EVENT = 'mos:workspace-required'
+
+export interface AuthTokens {
+  accessToken: string
+  refreshToken: string
+}
+
+// --- Low-level storage helpers (browser only) ---
+
+function browserGet(key: string): string | null {
+  if (typeof window === 'undefined') return null
+  return window.localStorage.getItem(key)
+}
+
+function browserSet(key: string, value: string, days = 7): void {
+  if (typeof window === 'undefined') return
+  window.localStorage.setItem(key, value)
+  // Also write cookie so Next.js middleware can read it during SSR
+  const expires = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toUTCString()
+  document.cookie = `${key}=${encodeURIComponent(value)}; path=/; expires=${expires}; SameSite=Lax`
+}
+
+export function browserClearAuth(): void {
+  if (typeof window === 'undefined') return
+  // Clear only credentials — keep the workspace selection so the user
+  // returns to their workspace on the next login.
+  for (const k of [TOKEN_KEYS.ACCESS, TOKEN_KEYS.REFRESH]) {
+    window.localStorage.removeItem(k)
+    document.cookie = `${k}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`
+  }
+}
+
+export function writeTokens(tokens: AuthTokens): void {
+  browserSet(TOKEN_KEYS.ACCESS, tokens.accessToken)
+  browserSet(TOKEN_KEYS.REFRESH, tokens.refreshToken)
+}
+
+export function writeWorkspaceId(workspaceId: string): void {
+  browserSet(TOKEN_KEYS.WORKSPACE, workspaceId)
+}
+
+export function getStoredWorkspaceId(): string | null {
+  return browserGet(TOKEN_KEYS.WORKSPACE)
+}
+
+export function getStoredAccessToken(): string | null {
+  return browserGet(TOKEN_KEYS.ACCESS)
+}
+
+/**
+ * Axios instance for ManagementOS API.
+ * Handles:
+ *   - Base URL
+ *   - Authorization header injection
+ *   - X-Workspace-ID header injection
+ *   - 401 → token refresh flow
+ *   - 400 with workspace-required message → window event (app redirects)
+ *   - Standard error unwrapping
+ */
+export function createApiClient(): AxiosInstance {
+  const client = axios.create({
+    baseURL: `${API_BASE_URL}/api/v1`,
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    withCredentials: true,
+    timeout: 15000,
+  })
+
+  // Request interceptor — attach auth token + workspace context
+  client.interceptors.request.use(
+    (config: InternalAxiosRequestConfig) => {
+      const token = getStoredAccessToken()
+      if (token) {
+        config.headers.Authorization = `Bearer ${token}`
+      }
+      const workspaceId = getStoredWorkspaceId()
+      if (workspaceId) {
+        config.headers['X-Workspace-ID'] = workspaceId
+      }
+      return config
+    },
+    (error) => Promise.reject(error),
+  )
+
+  // Response interceptor
+  client.interceptors.response.use(
+    (response: AxiosResponse) => response,
+    async (error) => {
+      const originalRequest = error.config ?? {}
+
+      // Detect workspace-context errors and signal app shell
+      if (
+        typeof window !== 'undefined' &&
+        error.response?.status === 400 &&
+        typeof error.response?.data?.message === 'string' &&
+        error.response.data.message.includes('Workspace context is required')
+      ) {
+        window.dispatchEvent(new CustomEvent(WORKSPACE_REQUIRED_EVENT))
+      }
+
+      if (
+        error.response?.status === 401 &&
+        !originalRequest._retry &&
+        !originalRequest.url?.includes('/auth/refresh')
+      ) {
+        originalRequest._retry = true
+        try {
+          await refreshTokens()
+          const newToken = getStoredAccessToken()
+          if (newToken) {
+            originalRequest.headers.Authorization = `Bearer ${newToken}`
+          }
+          return client(originalRequest)
+        } catch {
+          browserClearAuth()
+          if (typeof window !== 'undefined') {
+            window.location.href = '/login'
+          }
+        }
+      }
+
+      return Promise.reject(error)
+    },
+  )
+
+  return client
+}
+
+export const apiClient = createApiClient()
+
+async function refreshTokens(): Promise<void> {
+  const refreshToken = browserGet(TOKEN_KEYS.REFRESH)
+  if (!refreshToken) throw new Error('No refresh token')
+
+  const response = await axios.post<{ data: AuthTokens }>(
+    `${API_BASE_URL}/api/v1/auth/refresh`,
+    null,
+    { headers: { Authorization: `Bearer ${refreshToken}` } },
+  )
+
+  writeTokens(response.data.data)
+}
