@@ -12,6 +12,11 @@ import { NoteEntity } from './entities/note.entity'
 import type { CreateNoteDto } from './dto/create-note.dto'
 import type { UpdateNoteDto } from './dto/update-note.dto'
 import { ActivityService } from '../activity/activity.service'
+import {
+  applyPagination,
+  DEFAULT_LIMIT,
+  type Pagination,
+} from '../../common/pagination/list-pagination'
 
 export interface NoteFilters {
   scope?: 'workspace' | 'project' | 'personal'
@@ -89,7 +94,8 @@ export class NoteService {
     workspaceId: string,
     userId: string,
     filters: NoteFilters = {},
-  ): Promise<NoteEntity[]> {
+    pagination: Pagination = { limit: DEFAULT_LIMIT, offset: 0 },
+  ): Promise<{ items: NoteEntity[]; total: number }> {
     const qb = this.noteRepo
       .createQueryBuilder('n')
       .where('n.workspace_id = :workspaceId', { workspaceId })
@@ -118,11 +124,13 @@ export class NoteService {
       qb.andWhere('n.is_pinned = :pinned', { pinned: filters.pinned })
     }
 
-    return qb
-      .orderBy('n.is_pinned', 'DESC')
-      .addOrderBy('n.position', 'ASC')
-      .addOrderBy('n.updated_at', 'DESC')
-      .getMany()
+    return applyPagination(
+      qb
+        .orderBy('n.is_pinned', 'DESC')
+        .addOrderBy('n.position', 'ASC')
+        .addOrderBy('n.updated_at', 'DESC'),
+      pagination,
+    )
   }
 
   async findOne(id: string, workspaceId: string, userId?: string): Promise<NoteEntity> {

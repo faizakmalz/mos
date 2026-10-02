@@ -240,7 +240,7 @@ scripts/e2e-ui-tests.js                                ~ rewritten (see §8)
 
 | Suite | Script | Result |
 |---|---|---|
-| API E2E | `scripts/e2e-api-tests.cjs` | ✅ **48 / 48** |
+| API E2E | `scripts/e2e-api-tests.cjs` | ✅ **83 / 83** |
 | Permission E2E | `scripts/e2e-permissions-tests.cjs` | ✅ **11 / 11** |
 | Security E2E | `scripts/e2e-security-tests.cjs` | ✅ **17 / 17** (new — cross-tenant isolation) |
 | UI E2E (Playwright) | `scripts/e2e-ui-tests.js` | ✅ **33 / 33** (green 2026-10-02, against a production build) |
@@ -343,7 +343,48 @@ would have 403'd every member. This reconciles the built-in roles from the const
 It also repaired pre-existing drift: some Viewer roles held 13 permissions where the
 constants define 17.
 
-### Phase 2 — Correctness & data safety *(~1 day)*
+### Phase 2 — Correctness & data safety *(~1 day)* — ✅ **complete 2026-10-02**
+
+11. ✅ Doc soft-delete no longer deletes the stored object. Verified against live R2: the
+    object is byte-identical after the row is soft-deleted. Purging orphans is left to a
+    future retention job.
+12. ✅ Downloads are **streamed** via a new `getStream()` on the storage abstraction
+    (R2 and local), not buffered into memory. `Content-Disposition` is built by
+    `contentDisposition()`, which strips control characters — the filename was
+    previously interpolated raw, allowing CRLF header injection — and adds an RFC 5987
+    `filename*` for non-ASCII names.
+13. ✅ Pagination on **docs, notes and tasks**. Activity already had page/limit pagination
+    (item 13 was partly already done). Bodies stay arrays so existing clients are
+    unaffected; the window is reported via `X-Total-Count` / `X-Limit` / `X-Offset`, with
+    default 100 and max 200 and untrusted values clamped.
+14. ✅ Pin/archive require explicit booleans. **This turned out to be a live bug beyond the
+    `{}`-coerced-to-`false` case originally described** — see the coercion note below.
+15. ✅ Upload limits moved to `common/upload/upload-limits.ts`; routes inherit them by
+    default and only supply their own content `fileFilter`.
+
+### The implicit-conversion bug (wider than §6 #8)
+
+The global `ValidationPipe` runs with `enableImplicitConversion`, and class-transformer
+applies it from the reflected `design:type` **before** `@IsBoolean()` runs. A custom
+`@Transform` cannot prevent it — verified by reproducing the conversion in isolation with
+the metadata present. So any client sending a string boolean got the opposite action:
+
+| Request | Old result |
+|---|---|
+| `{ pinned: "false" }` | **pinned** (`true`) |
+| `{ pinned: 0 }` | unpinned |
+| `{ isPinned: "false" }` on `PATCH /docs/:id` | **pinned** |
+
+Fixed by validating the **raw** `req.body` (`requireBooleanBody` /
+`assertBooleanFields`) instead of the already-coerced DTO. Applied to the pin/archive
+routes and to `isPinned`/`isArchived` on the create and generic-update routes for both
+docs and notes.
+
+> **Still outstanding:** the same hazard affects `@IsBoolean()` fields in
+> `create-workflow.dto.ts` and `update-workflow.dto.ts`, and any future boolean DTO.
+> The systematic fix is to drop `enableImplicitConversion` and add explicit `@Type()`
+> where coercion is genuinely wanted; that touches ~30 DTOs and was left out of
+> Phase 2 deliberately rather than done blind.
 
 11. Stop destroying the storage object on doc soft-delete.
 12. Stream downloads instead of buffering; sanitize the `Content-Disposition` filename.

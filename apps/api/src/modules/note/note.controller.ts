@@ -8,8 +8,11 @@ import {
   Body,
   Query,
   ParseUUIDPipe,
+  Res,
+  Req,
 } from '@nestjs/common'
-import { ApiTags, ApiOperation, ApiBearerAuth, ApiHeader, ApiQuery } from '@nestjs/swagger'
+import type { Request, Response } from 'express'
+import { ApiTags, ApiOperation, ApiBearerAuth, ApiHeader, ApiQuery, ApiBody } from '@nestjs/swagger'
 import { NoteService } from './note.service'
 import { CreateNoteDto } from './dto/create-note.dto'
 import { UpdateNoteDto } from './dto/update-note.dto'
@@ -18,6 +21,16 @@ import { WorkspaceId } from '../../common/auth/decorators/workspace.decorator'
 import { RequirePermissions } from '../../common/auth/decorators/permissions.decorator'
 import { PERMISSIONS } from '../../common/auth/permissions.constants'
 import { successResponse } from '../../common/responses/response.helper'
+import {
+  resolvePagination,
+  setPaginationHeaders,
+} from '../../common/pagination/list-pagination'
+import { TogglePinDto } from '../../common/dto/toggle-pin.dto'
+import { ToggleArchiveDto } from '../../common/dto/toggle-archive.dto'
+import {
+  assertBooleanFields,
+  requireBooleanBody,
+} from '../../common/dto/require-boolean-body'
 
 @ApiTags('Notes')
 @ApiBearerAuth()
@@ -33,7 +46,9 @@ export class NoteController {
     @WorkspaceId() workspaceId: string,
     @CurrentUser('sub') userId: string,
     @Body() dto: CreateNoteDto,
+    @Req() req: Request,
   ) {
+    assertBooleanFields(req.body, ['isPinned'])
     const note = await this.noteService.create(workspaceId, userId, dto)
     return successResponse(note, 'Note created')
   }
@@ -45,7 +60,9 @@ export class NoteController {
     @WorkspaceId() workspaceId: string,
     @CurrentUser('sub') userId: string,
     @Body() dto: CreateNoteDto,
+    @Req() req: Request,
   ) {
+    assertBooleanFields(req.body, ['isPinned'])
     const note = await this.noteService.createPersonal(workspaceId, userId, dto)
     return successResponse(note, 'Personal note created')
   }
@@ -57,6 +74,8 @@ export class NoteController {
   @ApiQuery({ name: 'projectId', required: false })
   @ApiQuery({ name: 'archived', required: false })
   @ApiQuery({ name: 'pinned', required: false })
+  @ApiQuery({ name: 'limit', required: false, description: 'Max rows (default 100, max 200)' })
+  @ApiQuery({ name: 'offset', required: false })
   async findAll(
     @WorkspaceId() workspaceId: string,
     @CurrentUser('sub') userId: string,
@@ -64,14 +83,24 @@ export class NoteController {
     @Query('projectId') projectId?: string,
     @Query('archived') archived?: string,
     @Query('pinned') pinned?: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+    @Res({ passthrough: true }) res?: Response,
   ) {
-    const notes = await this.noteService.findAll(workspaceId, userId, {
-      scope: scope as any,
-      projectId,
-      archived: archived === undefined ? undefined : archived === 'true',
-      pinned: pinned === undefined ? undefined : pinned === 'true',
-    })
-    return successResponse(notes)
+    const pagination = resolvePagination(limit, offset)
+    const { items, total } = await this.noteService.findAll(
+      workspaceId,
+      userId,
+      {
+        scope: scope as any,
+        projectId,
+        archived: archived === undefined ? undefined : archived === 'true',
+        pinned: pinned === undefined ? undefined : pinned === 'true',
+      },
+      pagination,
+    )
+    if (res) setPaginationHeaders(res, pagination, total)
+    return successResponse(items)
   }
 
   @Get(':id')
@@ -94,34 +123,40 @@ export class NoteController {
     @WorkspaceId() workspaceId: string,
     @CurrentUser('sub') userId: string,
     @Body() dto: UpdateNoteDto,
+    @Req() req: Request,
   ) {
+    assertBooleanFields(req.body, ['isPinned', 'isArchived'])
     const note = await this.noteService.update(id, workspaceId, userId, dto)
     return successResponse(note, 'Note updated')
   }
 
   @Patch(':id/pin')
   @RequirePermissions(PERMISSIONS.note.update)
-  @ApiOperation({ summary: 'Toggle a note pinned state' })
+  @ApiBody({ type: TogglePinDto })
+  @ApiOperation({ summary: 'Set a note pinned state' })
   async togglePin(
     @Param('id', ParseUUIDPipe) id: string,
     @WorkspaceId() workspaceId: string,
     @CurrentUser('sub') userId: string,
-    @Body('pinned') pinned: boolean,
+    @Req() req: Request,
   ) {
-    const note = await this.noteService.togglePin(id, workspaceId, userId, !!pinned)
+    const pinned = requireBooleanBody(req.body, 'pinned')
+    const note = await this.noteService.togglePin(id, workspaceId, userId, pinned)
     return successResponse(note, pinned ? 'Note pinned' : 'Note unpinned')
   }
 
   @Patch(':id/archive')
   @RequirePermissions(PERMISSIONS.note.update)
-  @ApiOperation({ summary: 'Toggle a note archived state' })
+  @ApiBody({ type: ToggleArchiveDto })
+  @ApiOperation({ summary: 'Set a note archived state' })
   async archive(
     @Param('id', ParseUUIDPipe) id: string,
     @WorkspaceId() workspaceId: string,
     @CurrentUser('sub') userId: string,
-    @Body('archived') archived: boolean,
+    @Req() req: Request,
   ) {
-    const note = await this.noteService.archive(id, workspaceId, userId, !!archived)
+    const archived = requireBooleanBody(req.body, 'archived')
+    const note = await this.noteService.archive(id, workspaceId, userId, archived)
     return successResponse(note, archived ? 'Note archived' : 'Note restored')
   }
 

@@ -8,12 +8,18 @@ import {
 } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 import { Repository } from 'typeorm'
+import type { Readable } from 'node:stream'
 import { Document, Packer, Paragraph } from 'docx'
 import { DocEntity, DocType } from './entities/doc.entity'
 import type { CreateDocDto } from './dto/create-doc.dto'
 import type { UpdateDocDto } from './dto/update-doc.dto'
 import { ActivityService } from '../activity/activity.service'
 import { AbstractStorageService } from '../../common/storage/storage.types'
+import {
+  applyPagination,
+  DEFAULT_LIMIT,
+  type Pagination,
+} from '../../common/pagination/list-pagination'
 
 export interface DocFilters {
   scope?: 'workspace' | 'project' | 'personal'
@@ -137,7 +143,8 @@ export class DocService {
     workspaceId: string,
     userId: string,
     filters: DocFilters = {},
-  ): Promise<DocEntity[]> {
+    pagination: Pagination = { limit: DEFAULT_LIMIT, offset: 0 },
+  ): Promise<{ items: DocEntity[]; total: number }> {
     const qb = this.docRepo
       .createQueryBuilder('d')
       .where('d.workspace_id = :workspaceId', { workspaceId })
@@ -167,11 +174,13 @@ export class DocService {
       qb.andWhere('d.type = :type', { type: filters.type })
     }
 
-    return qb
-      .orderBy('d.is_pinned', 'DESC')
-      .addOrderBy('d.position', 'ASC')
-      .addOrderBy('d.updated_at', 'DESC')
-      .getMany()
+    return applyPagination(
+      qb
+        .orderBy('d.is_pinned', 'DESC')
+        .addOrderBy('d.position', 'ASC')
+        .addOrderBy('d.updated_at', 'DESC'),
+      pagination,
+    )
   }
 
   async findOne(id: string, workspaceId: string, userId?: string): Promise<DocEntity> {
@@ -228,16 +237,19 @@ export class DocService {
     return doc
   }
 
+  /**
+   * Soft-delete the row. The stored binary is deliberately RETAINED: this is a
+   * soft delete, so the document must remain recoverable. Deleting the object
+   * made the "soft" delete unrecoverable -- the row came back with `deleted_at`
+   * cleared but its contents gone for good.
+   *
+   * Purging orphaned objects is a separate concern and should be a scheduled job
+   * that only removes objects for rows still soft-deleted after a retention
+   * window.
+   */
   async delete(id: string, workspaceId: string, userId: string): Promise<void> {
     const doc = await this.findOne(id, workspaceId, userId)
     await this.docRepo.softRemove(doc)
-    if (doc.fileKey) {
-      try {
-        await this.storage.delete(doc.fileKey)
-      } catch {
-        // best effort: keep the DB row removed even if the object is gone
-      }
-    }
     await this.activityService.log({
       workspaceId,
       actorId: userId,
@@ -275,12 +287,19 @@ export class DocService {
     return doc
   }
 
-  async download(id: string, workspaceId: string, userId?: string): Promise<{ buffer: Buffer; fileName: string; mimeType: string }> {
+  async download(
+    id: string,
+    workspaceId: string,
+    userId?: string,
+  ): Promise<{ stream: Readable; size?: number; fileName: string; mimeType: string }> {
     const doc = await this.findOne(id, workspaceId, userId)
     if (!doc.fileKey) throw new BadRequestException('Document has no file yet')
-    const buffer = await this.storage.getBuffer(doc.fileKey)
+    // Streamed rather than buffered: a 25 MB document previously had to be held
+    // in memory in full, and several concurrent downloads could exhaust the heap.
+    const object = await this.storage.getStream(doc.fileKey)
     return {
-      buffer,
+      stream: object.stream,
+      size: object.size ?? doc.fileSize ?? undefined,
       fileName: doc.fileName ?? `${doc.title}.${doc.type}`,
       mimeType: doc.mimeType ?? MIME_BY_TYPE[doc.type],
     }

@@ -14,6 +14,11 @@ import { ActivityService } from '../activity/activity.service'
 import { ProjectService } from '../project/project.service'
 import { MemberService } from '../member/member.service'
 import { WorkflowService } from '../workflow/workflow.service'
+import {
+  applyPagination,
+  DEFAULT_LIMIT,
+  type Pagination,
+} from '../../common/pagination/list-pagination'
 
 export interface TaskFilters {
   status?: string
@@ -177,7 +182,12 @@ export class TaskService {
     return (await this.enrich([task]))[0]
   }
 
-  async findAll(workspaceId: string, projectId?: string, filters: TaskFilters = {}): Promise<TaskWithRefs[]> {
+  async findAll(
+    workspaceId: string,
+    projectId?: string,
+    filters: TaskFilters = {},
+    pagination: Pagination = { limit: DEFAULT_LIMIT, offset: 0 },
+  ): Promise<{ items: TaskWithRefs[]; total: number }> {
     const qb = this.taskRepo
       .createQueryBuilder('t')
       .where('t.workspace_id = :workspaceId', { workspaceId })
@@ -199,8 +209,11 @@ export class TaskService {
       qb.andWhere('t.title ILIKE :search', { search: `%${filters.search}%` })
     }
 
-    const tasks = await qb.orderBy('t.position', 'ASC').addOrderBy('t.created_at', 'DESC').getMany()
-    return this.enrich(tasks)
+    const { items, total } = await applyPagination(
+      qb.orderBy('t.position', 'ASC').addOrderBy('t.created_at', 'DESC'),
+      pagination,
+    )
+    return { items: await this.enrich(items), total }
   }
 
   async findOne(id: string, workspaceId: string): Promise<TaskWithRefs> {

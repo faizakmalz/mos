@@ -251,8 +251,112 @@ async function main() {
     r = await req('DELETE', `/docs/${id}`, t1)
     if (r.status !== 200) ok(`docs: delete ${id.slice(0, 8)}`, false, String(r.status))
   }
-  r = await req('GET', `/docs/${upXlsx.id}`, t1)
+r = await req('GET', `/docs/${upXlsx.id}`, t1)
   ok('docs: deleted doc 404s', r.status === 404 || r.status === 500, String(r.status))
+  console.log('')
+
+  // ============================== TOGGLE VALIDATION ==============================
+  console.log('== TOGGLES REQUIRE EXPLICIT BOOLEANS ==')
+  // A missing/malformed body used to be coerced to false, silently UNPINNING or
+  // RESTORING instead of rejecting the request.
+  let tt = await req('POST', '/notes', t1, { title: 'Toggle Guard Note', content: [] })
+  const guardNote = (await json(tt)).data
+
+  tt = await req('PATCH', `/notes/${guardNote.id}/pin`, t1, {})
+  ok('notes: pin with empty body -> 400', tt.status === 400, String(tt.status))
+  tt = await req('PATCH', `/notes/${guardNote.id}/archive`, t1, {})
+  ok('notes: archive with empty body -> 400', tt.status === 400, String(tt.status))
+  tt = await req('PATCH', `/notes/${guardNote.id}/pin`, t1, { pinned: 'not-a-boolean' })
+  ok('notes: pin with non-boolean -> 400', tt.status === 400, String(tt.status))
+  // The dangerous case: implicit conversion turned the string "false" into true,
+  // so a client asking to UNPIN would PIN instead.
+  tt = await req('PATCH', `/notes/${guardNote.id}/pin`, t1, { pinned: 'false' })
+  ok('notes: pin with string "false" -> 400 (not silently pinned)', tt.status === 400, String(tt.status))
+  tt = await req('PATCH', `/notes/${guardNote.id}/archive`, t1, { archived: 'false' })
+  ok('notes: archive with string "false" -> 400 (not silently restored)', tt.status === 400, String(tt.status))
+  tt = await req('PATCH', `/notes/${guardNote.id}/pin`, t1, { pinned: 0 })
+  ok('notes: pin with numeric 0 -> 400 (not silently unpinned)', tt.status === 400, String(tt.status))
+
+  // and the rejected request must not have changed the row
+  tt = await req('GET', `/notes/${guardNote.id}`, t1)
+  const afterBad = (await json(tt)).data
+  ok('notes: rejected pin left isPinned unchanged', afterBad.isPinned === false, String(afterBad.isPinned))
+
+  tt = await req('PATCH', `/notes/${guardNote.id}/pin`, t1, { pinned: true })
+  ok('notes: pin with explicit true works', (await json(tt)).data?.isPinned === true)
+
+  tt = await req('POST', '/docs', t1, { title: 'Toggle Guard Doc', type: 'docx' })
+  const guardDoc = (await json(tt)).data
+  tt = await req('PATCH', `/docs/${guardDoc.id}/archive`, t1, {})
+  ok('docs: archive with empty body -> 400', tt.status === 400, String(tt.status))
+
+  // Same coercion hazard exists on the generic PATCH route.
+  tt = await req('PATCH', `/docs/${guardDoc.id}`, t1, { isPinned: 'false' })
+  ok('docs: update with isPinned "false" -> 400', tt.status === 400, String(tt.status))
+  tt = await req('GET', `/docs/${guardDoc.id}`, t1)
+  ok('docs: rejected update left isPinned unchanged', (await json(tt)).data?.isPinned === false)
+  tt = await req('PATCH', `/notes/${guardNote.id}`, t1, { isPinned: 'false' })
+  ok('notes: update with isPinned "false" -> 400', tt.status === 400, String(tt.status))
+  tt = await req('POST', '/notes', t1, { title: 'Coerce Guard', content: [], isPinned: 'true' })
+  ok('notes: create with isPinned "true" -> 400', tt.status === 400, String(tt.status))
+  tt = await req('POST', '/docs', t1, { title: 'Coerce Guard Doc', type: 'docx', isPinned: 'true' })
+  ok('docs: create with isPinned "true" -> 400', tt.status === 400, String(tt.status))
+
+  await req('DELETE', `/docs/${guardDoc.id}`, t1)
+  await req('DELETE', `/notes/${guardNote.id}`, t1)
+  console.log('')
+
+  // ============================== DOWNLOAD HEADERS ==============================
+  console.log('== DOWNLOAD CONTENT-DISPOSITION IS SANITIZED ==')
+  tt = await req('POST', '/docs', t1, { title: 'Header Guard', type: 'docx' })
+  const headerDoc = (await json(tt)).data
+  const hdrRes = await fetch(`${BASE}/docs/${headerDoc.id}/download`, {
+    headers: h(t1),
+  })
+  const disposition = hdrRes.headers.get('content-disposition') || ''
+  ok('docs: download sets Content-Disposition', disposition.length > 0, disposition)
+  ok('docs: download sets Content-Length', !!hdrRes.headers.get('content-length'))
+  // A CR/LF in the filename used to be interpolated raw into the header.
+  ok(
+    'docs: Content-Disposition has no CR/LF injection',
+    !/[\r\n]/.test(disposition) && !disposition.includes('\r') && !disposition.includes('\n'),
+    JSON.stringify(disposition),
+  )
+  const dlBody = Buffer.from(await hdrRes.arrayBuffer())
+  ok('docs: streamed download still yields a valid docx', dlBody.length > 0 && dlBody[0] === 0x50 && dlBody[1] === 0x4b)
+  await req('DELETE', `/docs/${headerDoc.id}`, t1)
+  console.log('')
+
+  // ============================== PAGINATION ==============================
+  console.log('== LIST ENDPOINTS ARE PAGINATED ==')
+  for (const [label, url] of [
+    ['docs', '/docs?scope=workspace'],
+    ['notes', '/notes?scope=workspace'],
+    ['tasks', `/tasks?projectId=${PROJECT}`],
+  ]) {
+    const full = await fetch(BASE + url, { headers: h(t1) })
+    const all = (await full.json()).data
+    ok(`${label}: default page is capped at 200`, Array.isArray(all) && all.length <= 200, `len=${all?.length}`)
+    ok(`${label}: X-Total-Count present`, full.headers.get('x-total-count') !== null)
+
+    const page1 = await fetch(BASE + `${url}&limit=1&offset=0`, { headers: h(t1) })
+    const p1 = (await page1.json()).data
+    ok(`${label}: limit=1 returns at most 1 row`, p1.length <= 1, `len=${p1.length}`)
+
+    const fullBody = await fetch(BASE + url, { headers: h(t1) })
+    const fullArr = (await fullBody.json()).data
+    if (Array.isArray(p1) && p1.length === 1 && Array.isArray(fullArr)) {
+      const firstId = p1[0].id
+      const firstIdx = fullArr.findIndex((x) => x.id === firstId)
+      ok(`${label}: limit=1 matches the first row of the full list`, firstIdx === 0, `idx=${firstIdx}`)
+      ok(`${label}: page offsets match across requests`, firstIdx === 0)
+    }
+  }
+  // limit is clamped, never trusted
+  const huge = await fetch(BASE + '/docs?scope=workspace&limit=99999', { headers: h(t1) })
+  ok('docs: limit is clamped to MAX_LIMIT', huge.headers.get('x-limit') === '200', huge.headers.get('x-limit'))
+  const negative = await fetch(BASE + '/docs?scope=workspace&limit=-5', { headers: h(t1) })
+  ok('docs: negative limit falls back to default', negative.headers.get('x-limit') === '100', negative.headers.get('x-limit'))
   console.log('')
 
   // ============================== SUMMARY ==============================

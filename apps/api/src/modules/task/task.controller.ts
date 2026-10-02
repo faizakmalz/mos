@@ -8,7 +8,9 @@ import {
   Body,
   Query,
   ParseUUIDPipe,
+  Res,
 } from '@nestjs/common'
+import type { Response } from 'express'
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiHeader, ApiQuery } from '@nestjs/swagger'
 import { TaskService } from './task.service'
 import { CreateTaskDto } from './dto/create-task.dto'
@@ -18,6 +20,10 @@ import { CurrentUser } from '../../common/auth/decorators/current-user.decorator
 import { WorkspaceId } from '../../common/auth/decorators/workspace.decorator'
 import { RequirePermissions } from '../../common/auth/decorators/permissions.decorator'
 import { PERMISSIONS } from '../../common/auth/permissions.constants'
+import {
+  resolvePagination,
+  setPaginationHeaders,
+} from '../../common/pagination/list-pagination'
 import { successResponse } from '../../common/responses/response.helper'
 
 @ApiTags('Tasks')
@@ -47,6 +53,8 @@ export class TaskController {
   @ApiQuery({ name: 'assigneeId', required: false })
   @ApiQuery({ name: 'reviewerId', required: false })
   @ApiQuery({ name: 'search', required: false })
+  @ApiQuery({ name: 'limit', required: false, description: 'Max rows (default 100, max 200)' })
+  @ApiQuery({ name: 'offset', required: false })
   async findAll(
     @WorkspaceId() workspaceId: string,
     @Query('projectId') projectId?: string,
@@ -54,9 +62,19 @@ export class TaskController {
     @Query('assigneeId') assigneeId?: string,
     @Query('reviewerId') reviewerId?: string,
     @Query('search') search?: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+    @Res({ passthrough: true }) res?: Response,
   ) {
-    const tasks = await this.taskService.findAll(workspaceId, projectId, { status, assigneeId, reviewerId, search })
-    return successResponse(tasks)
+    const pagination = resolvePagination(limit, offset)
+    const { items, total } = await this.taskService.findAll(
+      workspaceId,
+      projectId,
+      { status, assigneeId, reviewerId, search },
+      pagination,
+    )
+    if (res) setPaginationHeaders(res, pagination, total)
+    return successResponse(items)
   }
 
   @Get(':id')
