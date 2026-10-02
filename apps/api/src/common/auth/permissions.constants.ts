@@ -100,6 +100,12 @@ export const PERMISSIONS = {
     update: 'docs.update',
     delete: 'docs.delete',
   },
+  ai: {
+    chat: 'ai.chat',
+    read: 'ai.read',
+    summary: 'ai.summary',
+    insight: 'ai.insight',
+  },
 } as const
 
 export type PermissionKey =
@@ -156,6 +162,10 @@ export const MEMBER_ROLE_PERMISSIONS: string[] = [
   PERMISSIONS.docs.read,
   PERMISSIONS.docs.update,
   PERMISSIONS.docs.delete,
+  PERMISSIONS.ai.chat,
+  PERMISSIONS.ai.read,
+  PERMISSIONS.ai.summary,
+  PERMISSIONS.ai.insight,
 ]
 
 export const VIEWER_ROLE_PERMISSIONS: string[] = [
@@ -175,4 +185,5 @@ export const VIEWER_ROLE_PERMISSIONS: string[] = [
   PERMISSIONS.activity.read,
   PERMISSIONS.note.read,
   PERMISSIONS.docs.read,
+  PERMISSIONS.ai.read,
 ]

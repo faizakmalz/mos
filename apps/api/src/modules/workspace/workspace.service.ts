@@ -111,6 +111,14 @@ export class WorkspaceService {
       .getMany()
   }
 
+  /** True if the user has an active membership in the workspace. */
+  async isMember(workspaceId: string, userId: string): Promise<boolean> {
+    const member = await this.memberRepo.findOne({
+      where: { workspaceId, userId, status: 'active' },
+    })
+    return !!member
+  }
+
   /** True if the user is an owner or admin of the workspace. */
   async canManage(workspaceId: string, userId: string): Promise<boolean> {
     const member = await this.memberRepo.findOne({

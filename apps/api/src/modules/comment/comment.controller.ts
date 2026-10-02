@@ -40,7 +40,7 @@ export class CommentController {
   }
 
   @Post()
-  @RequirePermissions(PERMISSIONS.task.update)
+  @RequirePermissions(PERMISSIONS.comment.create)
   @ApiOperation({ summary: 'Create a comment' })
   async create(
     @WorkspaceId() workspaceId: string,
@@ -66,7 +66,7 @@ export class CommentController {
   }
 
   @Delete(':id')
-  @RequirePermissions(PERMISSIONS.comment.update)
+  @RequirePermissions(PERMISSIONS.comment.delete)
   @ApiOperation({ summary: 'Delete a comment' })
   async remove(
     @Param('id', ParseUUIDPipe) id: string,

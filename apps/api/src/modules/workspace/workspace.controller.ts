@@ -17,6 +17,18 @@ import { CurrentUser } from '../../common/auth/decorators/current-user.decorator
 import { NoWorkspaceRequired } from '../../common/auth/decorators/no-workspace-required.decorator'
 import { successResponse } from '../../common/responses/response.helper'
 
+/**
+ * Workspace routes.
+ *
+ * `:id` routes assert membership (or manager status) against the id in the path
+ * itself. They deliberately do not rely on the ambient X-Workspace-ID context:
+ * TenantMiddleware prefers the header, so a caller who is a member of workspace
+ * A could otherwise send `X-Workspace-ID: A` with `/workspaces/B` and have the
+ * guard chain verify membership in A while the handler returned B.
+ *
+ * @NoWorkspaceRequired() is retained only where having no workspace context is
+ * legitimate: creating a workspace, and listing the workspaces you belong to.
+ */
 @ApiTags('Workspaces')
 @ApiBearerAuth()
 @Controller('workspaces')
@@ -43,15 +55,17 @@ export class WorkspaceController {
   }
 
   @Get(':id')
-  @NoWorkspaceRequired()
   @ApiOperation({ summary: 'Get workspace by ID' })
-  async findOne(@Param('id', ParseUUIDPipe) id: string) {
+  async findOne(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('sub') userId: string,
+  ) {
+    await this.assertMember(id, userId)
     const workspace = await this.workspaceService.findOne(id)
     return successResponse(workspace)
   }
 
   @Patch(':id')
-  @NoWorkspaceRequired()
   @ApiOperation({ summary: 'Update workspace' })
   async update(
     @Param('id', ParseUUIDPipe) id: string,
@@ -64,15 +78,17 @@ export class WorkspaceController {
   }
 
   @Get(':id/settings')
-  @NoWorkspaceRequired()
   @ApiOperation({ summary: 'Get workspace settings' })
-  async getSettings(@Param('id', ParseUUIDPipe) id: string) {
+  async getSettings(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('sub') userId: string,
+  ) {
+    await this.assertMember(id, userId)
     const settings = await this.workspaceService.getSettings(id)
     return successResponse(settings)
   }
 
   @Patch(':id/settings')
-  @NoWorkspaceRequired()
   @ApiOperation({ summary: 'Update workspace settings' })
   async updateSettings(
     @Param('id', ParseUUIDPipe) id: string,
@@ -85,11 +101,21 @@ export class WorkspaceController {
   }
 
   @Get(':id/members')
-  @NoWorkspaceRequired()
   @ApiOperation({ summary: 'List workspace members' })
-  async getMembers(@Param('id', ParseUUIDPipe) id: string) {
+  async getMembers(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('sub') userId: string,
+  ) {
+    await this.assertMember(id, userId)
     const members = await this.workspaceService.getMembers(id)
     return successResponse(members)
+  }
+
+  private async assertMember(workspaceId: string, userId: string) {
+    const isMember = await this.workspaceService.isMember(workspaceId, userId)
+    if (!isMember) {
+      throw new ForbiddenException('You do not have access to this workspace')
+    }
   }
 
   private async assertManager(workspaceId: string, userId: string) {

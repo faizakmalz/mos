@@ -14,6 +14,11 @@
     "test": "turbo run test",
     "db:migrate": "turbo run db:migrate --filter=@mos/api",
     "db:seed": "turbo run db:seed --filter=@mos/api",
+    "test:e2e:api": "node scripts/e2e-api-tests.cjs",
+    "test:e2e:permissions": "node scripts/e2e-permissions-tests.cjs",
+    "test:e2e:security": "node scripts/e2e-security-tests.cjs",
+    "test:e2e:ui": "node scripts/e2e-ui-tests.js",
+    "roles:sync": "tsx scripts/sync-role-permissions.cjs",
     "format": "prettier --write \"**/*.{ts,tsx,json,md}\""
   },
   "devDependencies": {
@@ -21,6 +26,7 @@
     "@types/react-dom": "^19.3.0",
     "turbo": "^2.0.0",
     "prettier": "^3.3.0",
+    "tsx": "^4.23.12",
     "typescript": "^5.5.0"
   },
   "overrides": {

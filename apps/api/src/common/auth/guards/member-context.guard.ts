@@ -5,6 +5,9 @@ import {
   Inject,
   forwardRef,
   Logger,
+  ForbiddenException,
+  InternalServerErrorException,
+  UnauthorizedException,
 } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator'
@@ -28,6 +31,19 @@ declare global {
   }
 }
 
+/**
+ * Resolves the caller's MemberContext (member row + effective permissions) for the
+ * current workspace.
+ *
+ * FAILS CLOSED. Once a workspace context is present the caller MUST resolve to an
+ * active member; otherwise the request is rejected. The previous behaviour
+ * assigned an empty permission set and returned true, which meant any
+ * authenticated non-member sailed through every guard in the chain and reached
+ * handlers that had no membership check of their own.
+ *
+ * The only fail-open path is an explicit @NoWorkspaceRequired() opt-out, where
+ * having no workspace is legitimate (e.g. creating or listing workspaces).
+ */
 @Injectable()
 export class MemberContextGuard implements CanActivate {
   private readonly logger = new Logger(MemberContextGuard.name)
@@ -62,38 +78,51 @@ export class MemberContextGuard implements CanActivate {
 
     const emptyCtx: MemberContext = { memberId: null, member: null, permissions: [] }
 
-    if (noWorkspace || !workspaceId || !userId) {
+    // Explicit opt-out: no workspace context is expected for these routes.
+    if (noWorkspace) {
       request.memberContext = emptyCtx
       request.userPermissions = []
       return true
     }
 
-    try {
-      const member = await this.memberService.findMemberByProfile(userId, workspaceId)
-      if (!member) {
-        this.logger.debug(
-          `No active member record for user=${userId} in ws=${workspaceId} — empty permissions assigned`,
-        )
-        request.memberContext = emptyCtx
-        request.userPermissions = []
-        return true
-      }
+    // No workspace resolved — WorkspaceGuard rejects with 400 if the route needs
+    // one, so there is nothing to authorise here yet.
+    if (!workspaceId) {
+      request.memberContext = emptyCtx
+      request.userPermissions = []
+      return true
+    }
 
-      const permissions = await this.memberService.getMemberPermissions(member.id, workspaceId)
-      this.logger.debug(
-        `Resolved memberId=${member.id} with ${permissions.length} permission(s) for user=${userId} ws=${workspaceId}`,
-      )
-      request.memberContext = { memberId: member.id, member, permissions }
-      request.userPermissions = permissions
+    // Workspace is scoped, so the caller must be identified.
+    if (!userId) {
+      throw new UnauthorizedException('Authentication required')
+    }
+
+    let member: MemberEntity
+    try {
+      const found = await this.memberService.findMemberByProfile(userId, workspaceId)
+      if (!found) {
+        throw new ForbiddenException('You are not a member of this workspace')
+      }
+      member = found
     } catch (err) {
+      if (err instanceof ForbiddenException) throw err
       this.logger.error(
         `Failed to resolve member context user=${userId} ws=${workspaceId}: ${
           err instanceof Error ? err.stack ?? err.message : String(err)
         }`,
       )
-      request.memberContext = emptyCtx
-      request.userPermissions = []
+      // Deny, but as a server error rather than a 403 so a database outage is not
+      // misreported to the caller as "you lack permission".
+      throw new InternalServerErrorException('Unable to verify workspace membership')
     }
+
+    const permissions = await this.memberService.getMemberPermissions(member.id, workspaceId)
+    this.logger.debug(
+      `Resolved memberId=${member.id} with ${permissions.length} permission(s) for user=${userId} ws=${workspaceId}`,
+    )
+    request.memberContext = { memberId: member.id, member, permissions }
+    request.userPermissions = permissions
 
     return true
   }

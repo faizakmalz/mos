@@ -242,6 +242,7 @@ scripts/e2e-ui-tests.js                                ~ rewritten (see §8)
 |---|---|---|
 | API E2E | `scripts/e2e-api-tests.cjs` | ✅ **48 / 48** |
 | Permission E2E | `scripts/e2e-permissions-tests.cjs` | ✅ **11 / 11** |
+| Security E2E | `scripts/e2e-security-tests.cjs` | ✅ **17 / 17** (new — cross-tenant isolation) |
 | UI E2E (Playwright) | `scripts/e2e-ui-tests.js` | ✅ **33 / 33** (green 2026-10-02, against a production build) |
 
 All three suites read credentials and workspace IDs from `.env.test` via
@@ -313,6 +314,34 @@ cross-origin via `NEXT_PUBLIC_API_URL` and relies on CORS.
 9. Correct comment permissions → `comment.create` / `comment.delete`.
 10. Add `@RequirePermissions` to all AI routes; surface a clear error when `OPENAI_API_KEY` is
     missing instead of a silent mock; actually read `OPENAI_MODEL`.
+
+### Phase 1 — Security hardening *(~1 day)* — ✅ **complete 2026-10-02**
+
+7. ✅ Workspace `:id` routes assert membership against the **path id**, not the ambient
+   context. `@NoWorkspaceRequired()` retained only on create/list, where no workspace
+   exists yet. See the header-vs-path note below — relying on the resolved context alone
+   would still have allowed a cross-tenant read.
+8. ✅ `MemberContextGuard` **fails closed**. A resolved workspace now requires an active
+   member or the request is rejected (403). Genuine infrastructure faults raise 500
+   rather than 403, so an outage is not misreported as "you lack permission".
+9. ✅ Comment permissions corrected → `comment.create` / `comment.delete`.
+10. ✅ `@RequirePermissions` on all AI routes; missing `OPENAI_API_KEY` now raises 503
+    instead of persisting a fake reply; `OPENAI_MODEL` is read (default `gpt-4o-mini`).
+
+**New: `scripts/e2e-security-tests.cjs` (17 assertions).** The existing suites run both
+users inside one workspace and so never prove tenant isolation. This suite uses a
+workspace user2 does not belong to. Verified non-vacuous: reverting the fixes makes 9 of
+the 17 fail, including `GET /workspaces/:id` returning **200** to a non-member and
+`POST /ai/chat` returning **201** — the old mock wrote "AI not configured" into the
+database as though it were a genuine assistant reply.
+
+**New: `scripts/sync-role-permissions.cjs`.** Role permissions are snapshotted per
+workspace in `roles.permissions`, so editing `permissions.constants.ts` does nothing to
+existing rows — the new `ai.*` permissions were absent across all 11 workspaces and
+would have 403'd every member. This reconciles the built-in roles from the constants
+(additive only, custom roles untouched) and is idempotent. Run via `npm run roles:sync`.
+It also repaired pre-existing drift: some Viewer roles held 13 permissions where the
+constants define 17.
 
 ### Phase 2 — Correctness & data safety *(~1 day)*
 
