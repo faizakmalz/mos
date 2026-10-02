@@ -38,7 +38,7 @@ The most serious findings:
 
 | App | Technology | Port | Purpose |
 |---|---|---|---|
-| `apps/api` | NestJS 10, TypeORM, PostgreSQL 16, Redis 7 | 3001 | REST API, Swagger at `/api/docs` |
+| `apps/api` | NestJS 10, TypeORM, PostgreSQL 16, Redis 7 | 8000 | REST API, Swagger at `/api/docs` |
 | `apps/web` | Next.js 15 (App Router), React 19, TanStack Query 5, Tailwind | 3000 | Frontend |
 | `packages/types` | Shared TypeScript types | — | Cross-app contracts |
 | `packages/config` | Shared config | — | TS/ESLint presets |
@@ -242,11 +242,19 @@ scripts/e2e-ui-tests.js                                ~ rewritten (see §8)
 |---|---|---|
 | API E2E | `scripts/e2e-api-tests.cjs` | ✅ **48 / 48** |
 | Permission E2E | `scripts/e2e-permissions-tests.cjs` | ✅ **11 / 11** |
-| UI E2E (Playwright) | `scripts/e2e-ui-tests.js` | ⚠️ last full run 15 pass / 4 fail / 1 error — fixes landed since; **clean re-run pending** |
+| UI E2E (Playwright) | `scripts/e2e-ui-tests.js` | ✅ **33 / 33** (green 2026-10-02, against a production build) |
+
+All three suites read credentials and workspace IDs from `.env.test` via
+`scripts/test-env.cjs` (template: `.env.test.example`). No secrets in scripts.
+
+> **Run the UI suite against a production build, not `next dev`.** In dev the server
+> grows past 1.9 GB and compiles routes on demand, which makes Playwright
+> navigations time out unpredictably. Use `npm run build && npm run start` in
+> `apps/web`, and `E2E_TIMEOUT_MS` to override the default 60 s timeout.
 
 ### UI suite rewrite (`scripts/e2e-ui-tests.js`)
 
-Expanded from 18 to ~30 assertions, adding:
+Expanded from 18 to 33 assertions, adding:
 - programmatic cell editing via `window.__univerAPI` (canvas coordinate clicks were unreliable headless)
 - xlsx round-trip: edit → save → version bump → download → unzip → verify cell XML
 - rich docx preview (heading + bold/italic)
@@ -255,29 +263,47 @@ Expanded from 18 to ~30 assertions, adding:
 - notes pin / unpin / archive lifecycle
 - download-button presence
 
-### Notes on the 4 previous UI failures
+### Resolution of the previous UI failures (2026-10-02)
 
-Three were **test bugs**, not app bugs:
+Suite is now **33/33 green**. Re-diagnosing the failures produced a different
+conclusion than the earlier notes above:
 
-- `xlsx save v=1` — a direct probe proved the app works (`__saveWb` returned a 15,769-byte file;
-  clicking Save bumped version to 2). The test selected the wrong doc id by sorting on `createdAt`.
-- `project page links to Docs tab`, `personal doc visible`, `content persisted` — all `waitFor`
-  timing issues; replaced with proper `locator.waitFor()`.
-
-One was a **real app bug** (note title race, §5 #4), now fixed.
+- **xlsx `save v=1` — test bug, and the earlier diagnosis was incomplete.** The old
+  note blamed selecting the doc by `createdAt` in the API assertions. The actual
+  cause was earlier in the flow: the row locator
+  `div.group` + `hasText: /e2e-sheet-\d+/` + `.first()` also matched rows left over
+  from previous runs, so the browser **opened and saved an old document**. The save
+  request went to a doc created 2026-08-23 while the assertions read the freshly
+  uploaded one. Both the locator and the API-side selection now match the exact
+  uploaded title.
+- **`note content persisted server-side` — a REAL app bug, not a test bug.** The
+  earlier note treated the content failures as `waitFor` timing. It was not: the
+  typed text persisted but was **missing its final character**. `note-editor-sheet.tsx`
+  held the pending draft in `useState` and closed over it in `flushContent`, so the
+  debounce timer was scheduled during a render where `setContentDraft` had not yet
+  applied — it always saved the content **one keystroke behind**, then cleared the
+  state so the later close-flush was a no-op. Fixed by holding the draft in a ref,
+  matching `doc-editor-sheet.tsx`. Any note/doc edited and closed within ~600 ms of
+  the final keystroke silently lost that last character.
+- `project page links to Docs tab`, `personal doc visible` — timing; resolved with
+  proper `locator.waitFor()`.
 
 ---
 
 ## 9. Improvement Roadmap
 
-### Phase 0 — Stop the bleeding *(~1 hour)*
+### Phase 0 — Stop the bleeding *(~1 hour)* — ✅ **complete 2026-10-02**
 
-1. `git init`, write `.gitignore`, make an initial commit. **Nothing else matters until work is versioned.**
-2. **Rotate the R2 access keys.** Delete `scripts/list-r2.cjs`.
-3. Move all test credentials out of scripts into `.env.test`, read via `process.env`.
-4. Delete the 14 `scripts/dbg-*.cjs` probes; fold surviving assertions into `e2e-ui-tests.js`.
-5. Add `playwright` to `apps/web` devDependencies (scripts fail on a fresh clone without it).
-6. Fix `.env.example` → `R2_*`; align `@types/react` to v19.
+1. ✅ `git init`, write `.gitignore`, make an initial commit (`35c6d35`).
+2. ⚠️ **Rotate the R2 access keys.** — file deleted, **rotation still owed by an admin.**
+3. ✅ Test credentials moved to `.env.test` via `scripts/test-env.cjs`.
+4. ✅ 14 `dbg-*.cjs` probes deleted; surviving assertions already folded into the UI suite.
+5. ✅ `playwright` added to `apps/web` devDependencies.
+6. ✅ `.env.example` → `R2_*`; `@types/react` aligned to v19 (root `overrides` required).
+
+**Also in this cycle:** API port moved 3001 → **8000** (frontend stays 3000) and the dead
+`next dev` API proxy in `next.config.ts` removed, since the browser calls the API
+cross-origin via `NEXT_PUBLIC_API_URL` and relies on CORS.
 
 ### Phase 1 — Security hardening *(~1 day)*
 
@@ -310,7 +336,7 @@ One was a **real app bug** (note title race, §5 #4), now fixed.
 
 23. Write real `*.spec.ts` for `xlsx-convert` round-trip, TipTap serialize/deserialize,
     permission guards, and doc/note services.
-24. Fix the doc-id selection bug in `e2e-ui-tests.js` and achieve a **green UI run**.
+24. ✅ Fix the doc-id selection bug in `e2e-ui-tests.js` and achieve a **green UI run** — 33/33.
 25. Add `typecheck` + `lint` gates to CI; make CI fail when zero tests are collected.
 26. Implement `database/seeds/run.ts`, deriving role permissions from `permissions.constants.ts`
     to prevent future drift.

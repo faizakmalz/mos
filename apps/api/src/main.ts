@@ -14,7 +14,7 @@ async function bootstrap() {
   })
 
   const configService = app.get(ConfigService)
-  const port = configService.get<number>('PORT', 3001)
+  const port = configService.get<number>('PORT', 8000)
   const nodeEnv = configService.get<string>('NODE_ENV', 'development')
 
   // Security

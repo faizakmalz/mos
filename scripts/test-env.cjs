@@ -58,7 +58,7 @@ function get(key, fallback) {
 }
 
 const password = get('TEST_PASSWORD')
-const base = get('E2E_API_BASE', 'http://localhost:3001/api/v1')
+const base = get('E2E_API_BASE', 'http://localhost:8000/api/v1')
 
 module.exports = {
   password,

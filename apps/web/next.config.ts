@@ -19,17 +19,10 @@ const nextConfig: NextConfig = {
     ],
   },
 
-  // Proxy API calls in development
-  async rewrites() {
-    return process.env.NODE_ENV === 'development'
-      ? [
-          {
-            source: '/api/:path*',
-            destination: `${process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001'}/api/:path*`,
-          },
-        ]
-      : []
-  },
+  // No dev proxy: the browser calls the API cross-origin on NEXT_PUBLIC_API_URL
+  // (see src/lib/api/client.ts) and relies on the API's CORS policy. Do not add
+  // an `/api/*` rewrite here — the client would never route through it.
 }
+
 
 export default nextConfig

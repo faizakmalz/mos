@@ -74,7 +74,10 @@ async function main() {
   const browser = await chromium.launch({ channel: 'msedge', headless: true })
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
   const page = await ctx.newPage()
-  page.setDefaultTimeout(20000)
+  // Generous default: against `next dev` each route compiles on demand and the
+  // Univer bundle is large, so a cold first navigation can exceed 20s. Override
+  // with E2E_TIMEOUT_MS when running against a production build.
+  page.setDefaultTimeout(parseInt(process.env.E2E_TIMEOUT_MS || '60000', 10))
 
   await page.addInitScript(function(wsid) { try { localStorage.setItem('mos_workspace_id', wsid) } catch(e) {} }, WS)
 
@@ -192,10 +195,16 @@ async function main() {
 
     console.log('== DOCS: xlsx via Univer ==')
     await page.setInputFiles('input[type="file"]', blankXlsxPath)
-    var xr = page.locator('div.group', { hasText: /e2e-sheet-\d+/ }).first()
+    var xlsxTitle = path.basename(blankXlsxPath).replace(/\.xlsx$/i, '')
+    // Match the exact uploaded title. A loose /e2e-sheet-\d+/ regex also matches
+    // rows left over from earlier runs, and .first() then opened an old document
+    // -- so the edit and save were applied to a different doc than the one the
+    // assertions read.
+    var xr = page.locator('div.group', { hasText: xlsxTitle }).first()
     await xr.waitFor()
     var xlsDocs = await apiGet(token, '/docs?scope=workspace')
-    var xlsDoc = xlsDocs.filter(function(d) { return d.type === 'xlsx' }).sort(function(a, b) { return (b.createdAt || '').localeCompare(a.createdAt || '') })[0]
+    var xlsDoc = xlsDocs.filter(function(d) { return d.type === 'xlsx' && d.title === xlsxTitle })[0]
+    if (!xlsDoc) throw new Error('uploaded xlsx not found; titles=' + JSON.stringify(xlsDocs.map(function(d) { return d.title })))
     createdDocIds.push(xlsDoc.id)
     await xr.click()
     await page.waitForFunction(function() { return !!window.__univerAPI }, undefined, { timeout: 30000 })

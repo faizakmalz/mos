@@ -79,8 +79,8 @@ This creates all tables: users, workspaces, members, projects, tasks, goals, wor
 npm run dev
 ```
 
-API runs on: **http://localhost:3001**
-Swagger docs: **http://localhost:3001/api/docs**
+API runs on: **http://localhost:8000**
+Swagger docs: **http://localhost:8000/api/docs**
 
 ### 6. Start the Web app
 
@@ -168,7 +168,7 @@ docker compose -f docker/docker-compose.yml --profile tools up -d
 
 ## API Documentation
 
-Swagger UI is available at **http://localhost:3001/api/docs** in development mode.
+Swagger UI is available at **http://localhost:8000/api/docs** in development mode.
 
 All endpoints require `Authorization: Bearer <token>` except:
 - `POST /api/v1/auth/register`

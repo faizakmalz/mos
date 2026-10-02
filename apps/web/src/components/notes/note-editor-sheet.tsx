@@ -52,10 +52,17 @@ export function NoteEditorSheet({ id, onClose }: { id: string | null; onClose: (
     setTitle(v)
   }
 
-  // Content save: state-driven debounce with flush on close/unmount.
+  // Content save: debounce with flush on close/unmount.
   // (A ref alone never re-renders, so the old useDebouncedValue(contentRef.current)
   // stayed null forever and content edits were silently lost.)
-  const [contentDraft, setContentDraft] = useState<NoteBlock[] | null>(null)
+  //
+  // The pending draft must live in a REF, not state. Holding it in state made
+  // flushContent close over the pre-update value: the debounce timer was
+  // scheduled during a render where setContentDraft had not yet applied, so it
+  // always saved the content one keystroke behind and then cleared the state,
+  // leaving the later close-flush a no-op. The final character typed before
+  // closing was permanently lost. Mirrors doc-editor-sheet.tsx.
+  const contentRef = useRef<NoteBlock[] | null>(null)
   const contentTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const contentState = useRef<{ noteId: string | undefined; snapshot: string | undefined }>({
     noteId: undefined,
@@ -64,9 +71,9 @@ export function NoteEditorSheet({ id, onClose }: { id: string | null; onClose: (
   const flushContent = () => {
     if (contentTimer.current) clearTimeout(contentTimer.current)
     contentTimer.current = null
-    if (contentDraft) {
-      update.mutate({ content: contentDraft })
-      setContentDraft(null)
+    if (contentRef.current) {
+      update.mutate({ content: contentRef.current })
+      contentRef.current = null
     }
   }
   useEffect(() => {
@@ -80,7 +87,7 @@ export function NoteEditorSheet({ id, onClose }: { id: string | null; onClose: (
     const snapshot = JSON.stringify(blocks)
     if (snapshot === contentState.current.snapshot && note?.id === contentState.current.noteId) return
     contentState.current = { noteId: note?.id, snapshot }
-    setContentDraft(blocks)
+    contentRef.current = blocks
     if (contentTimer.current) clearTimeout(contentTimer.current)
     contentTimer.current = setTimeout(() => {
       flushContent()
