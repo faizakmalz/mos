@@ -305,13 +305,6 @@ export class DocService {
     }
   }
 
-  /** Generate a signed URL for direct access (R2 mode). */
-  async signedUrl(id: string, workspaceId: string, userId?: string): Promise<string> {
-    const doc = await this.findOne(id, workspaceId, userId)
-    if (!doc.fileKey) throw new BadRequestException('Document has no file yet')
-    return this.storage.getSignedUrl(doc.fileKey, 3600)
-  }
-
   private async writeBlankDocx(doc: DocEntity): Promise<void> {
     const d = new Document({
       sections: [
@@ -371,16 +364,5 @@ export class DocService {
     }
     const zip = zipSync(files)
     return Buffer.from(zip)
-  }
-
-  async updateFileViaSave(doc: DocEntity, buffer: Buffer, mimeType: string): Promise<void> {
-    doc.fileSize = buffer.length
-    doc.mimeType = mimeType
-    doc.version += 1
-    if (!doc.fileKey) {
-      doc.fileKey = this.fileKey(doc.workspaceId, doc.id, doc.type)
-    }
-    await this.storage.upload(doc.fileKey, buffer, doc.mimeType)
-    await this.docRepo.save(doc)
   }
 }

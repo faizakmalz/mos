@@ -31,12 +31,32 @@ Berisi aplikasi utama.
 
 ```
 apps/
-
-├── web/
-├── api/
-├── mobile/
-└── worker/
+│
+├── web/     Next.js 15 (App Router), React 19, Tailwind — port 3000
+└── api/     NestJS 10, TypeORM, PostgreSQL — port 8000
 ```
+
+> **Only `web/` and `api/` exist.** Earlier revisions of this document also listed
+> `apps/mobile/` and `apps/worker/`; neither has ever been implemented, and no
+> such directories are present in the repository.
+
+---
+
+# Packages
+
+Berisi kode yang dipakai bersama oleh kedua aplikasi.
+
+```
+packages/
+│
+├── types/   Shared TypeScript types (cross-app contracts)
+└── config/  Shared TS / ESLint configuration
+```
+
+> **Only `types/` and `config/` exist.** Earlier revisions also listed
+> `packages/ui/`, `packages/utils/` and `packages/sdk/`; none of them exist.
+> Shared UI components live in `apps/web/src/components`, and shared utilities in
+> `apps/web/src/lib` or `apps/api/src/common`.
 
 ---
 
@@ -108,12 +128,12 @@ Shared code.
 ```
 packages/
 
-├── ui/
-├── types/
-├── config/
-├── utils/
-└── sdk/
+├── types/     Shared TypeScript types
+└── config/    Shared TS / ESLint configuration
 ```
+
+> `ui/`, `utils/` and `sdk/` were removed from this list: they do not exist in the
+> repository. See the Packages section near the top of this document.
 
 ---
 

@@ -1,31 +1,45 @@
 # Multi-stage Dockerfile for apps/web
 FROM node:20-alpine AS base
 WORKDIR /app
-RUN corepack enable
 
 # ─── Dependencies ────────────────────────────────────────────────────────────
+# The lockfile must be copied alongside package.json or `--frozen-lockfile` fails.
 FROM base AS deps
-COPY package.json ./
+COPY package.json package-lock.json ./
+COPY apps/api/package.json ./apps/api/
 COPY apps/web/package.json ./apps/web/
 COPY packages/types/package.json ./packages/types/
 COPY packages/config/package.json ./packages/config/
-RUN npm install --frozen-lockfile
+RUN npm ci --ignore-scripts || npm install --ignore-scripts
 
 # ─── Build ───────────────────────────────────────────────────────────────────
 FROM deps AS builder
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
-RUN npm run build --filter=web
+# NEXT_PUBLIC_* values are inlined into the client bundle, so they must be passed
+# in at build time rather than at runtime.
+ARG NEXT_PUBLIC_API_URL
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+# Workspace names are @mos/api and @mos/web; `--filter=web` matched nothing.
+RUN npm run build --workspace @mos/web
 
 # ─── Production ──────────────────────────────────────────────────────────────
+# This stage deliberately does NOT use `.next/standalone`. `output: 'standalone'`
+# is not set in next.config.ts, so that directory is never produced and the
+# previous image failed at COPY. Enabling standalone would let this stage ship a
+# much smaller image, at the cost of one more build to verify.
 FROM node:20-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
+ENV PORT=3000
 
-COPY --from=builder /app/apps/web/.next/standalone ./
-COPY --from=builder /app/apps/web/.next/static ./apps/web/.next/static
-COPY --from=builder /app/apps/web/public ./apps/web/public
+COPY --from=builder /app/apps/web/.next ./apps/web/.next
+COPY --from=builder /app/apps/web/package.json ./apps/web/package.json
+COPY --from=builder /app/apps/web/next.config.ts ./apps/web/next.config.ts
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/package.json ./package.json
+# apps/web/public does not exist in this repository, so there is nothing to copy.
 
 EXPOSE 3000
-CMD ["node", "apps/web/server.js"]
+CMD ["node", "node_modules/next/dist/bin/next", "start", "apps/web", "-p", "3000"]

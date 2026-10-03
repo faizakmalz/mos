@@ -8,12 +8,15 @@ Organizational Intelligence Platform — built with NestJS + Next.js + PostgreSQ
 
 | Layer | Technology |
 |-------|-----------|
-| Backend API | NestJS, TypeORM, PostgreSQL |
-| Frontend | Next.js 14 (App Router), React, Tailwind |
-| State | Zustand (global), TanStack Query (server) |
-| Auth | JWT (access + refresh tokens) |
-| AI | OpenAI GPT-4o |
+| Backend API | NestJS 10, TypeORM, PostgreSQL 16 |
+| Frontend | Next.js 15 (App Router), React 19, Tailwind |
+| State | Zustand (global), TanStack Query 5 (server) |
+| Auth | JWT (access + refresh tokens), per-workspace RBAC |
+| AI | OpenAI (`OPENAI_MODEL`, default `gpt-4o-mini`) |
+| Storage | Cloudflare R2 / S3, with local-disk fallback |
 | Infra | Docker, Docker Compose |
+
+**Ports:** web `3000`, API `8000`, PostgreSQL `5432`, Redis `6379`.
 
 ---
 
@@ -157,12 +160,46 @@ npm run db:migrate:generate -- src/database/migrations/MyMigrationName
 npm run db:seed
 ```
 
+`db:seed` reconciles the four system roles (Owner / Admin / Member / Viewer)
+against `permissions.constants.ts`. Role permissions are snapshotted per
+workspace, so adding a permission to the constants does not update existing rows —
+run this after any permission change, or AI/role-gated routes will 403 everyone.
+
+### Role permissions drift
+```bash
+npm run roles:sync -- --dry-run   # preview
+npm run roles:sync                # apply
+```
+
 ### pgAdmin (optional UI)
 ```bash
 docker compose -f docker/docker-compose.yml --profile tools up -d
 # Open http://localhost:5050
 # Email: admin@managementos.dev  Password: admin
 ```
+
+---
+
+## Testing
+
+```bash
+npm run typecheck        # tsc --noEmit across api + web
+npm run test:unit        # jest (api) + vitest (web)
+```
+
+End-to-end suites need the API and a **production build** of the web app running.
+Copy `.env.test.example` to `.env.test` and fill it in first.
+
+```bash
+npm run test:e2e:api           # 83 assertions
+npm run test:e2e:permissions   # 11
+npm run test:e2e:security      # 17 — cross-tenant isolation
+npm run test:e2e:ui            # 54 — Playwright, run against `next start`
+```
+
+> Run the UI suite against `npm run build && npm run start` in `apps/web`, not
+> `next dev`: the dev server grows past 1.9 GB and compiles routes on demand,
+> which makes Playwright navigations time out unpredictably.
 
 ---
 

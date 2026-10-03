@@ -440,7 +440,28 @@ docs and notes.
 26. Implement `database/seeds/run.ts`, deriving role permissions from `permissions.constants.ts`
     to prevent future drift.
 
-### Phase 5 — Cleanup & documentation *(~1 day)*
+### Phase 5 — Cleanup & documentation *(~1 day)* — ✅ **complete 2026-10-03**
+
+27. ✅ Removed `DocService.signedUrl`, `DocService.updateFileViaSave`,
+    `NoteService.assertProjectAccess`, and `getSignedUrl` from the storage
+    abstraction. The local `getSignedUrl` returned a URL for `/api/v1/files/*`,
+    a route that does not exist — it would have produced a broken link rather than
+    an error.
+28. ✅ README updated (Next.js 15 / React 19 / real AI model / port table /
+    test commands). `docs/project-structure.md` no longer advertises
+    `apps/mobile`, `apps/worker`, `packages/{ui,utils,sdk}` — none exist. The
+    cache/jobs/search/event/realtime design notes are now explicitly marked
+    **NOT IMPLEMENTED** rather than reading as descriptions of working code.
+29. ✅ Dockerfiles and compose fixed. Three independent build breaks:
+    `--filter=api|web` matched no workspace (names are `@mos/api`, `@mos/web`);
+    `--frozen-lockfile` ran without `package-lock.json` copied; and the web image
+    `COPY`-ed `.next/standalone`, which is never produced because
+    `output: 'standalone'` is not set. Compose gained `api` and `web` services
+    behind an `app` profile, with a named volume for local storage.
+
+> The web image deliberately does **not** use standalone output; enabling
+> `output: 'standalone'` would let it ship far smaller, at the cost of another
+> full build to verify.
 
 27. Remove dead code (`signedUrl`, `updateFileViaSave`, `assertProjectAccess`, `getSignedUrl`).
 28. Rewrite `README.md` and `docs/project-structure.md`; either implement or explicitly mark

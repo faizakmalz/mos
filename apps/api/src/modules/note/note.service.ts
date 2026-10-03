@@ -2,7 +2,6 @@ import {
   Injectable,
   NotFoundException,
   ForbiddenException,
-  BadRequestException,
   Inject,
   forwardRef,
 } from '@nestjs/common'
@@ -202,12 +201,5 @@ export class NoteService {
       event: 'note.deleted',
       payload: { title: note.title },
     })
-  }
-
-  async assertProjectAccess(note: NoteEntity, projectId: string | null): Promise<void> {
-    if (note.profileId) return // personal notes skip project checks
-    if (projectId && note.projectId !== projectId) {
-      throw new BadRequestException('Note does not belong to this project')
-    }
   }
 }
