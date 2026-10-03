@@ -359,6 +359,27 @@ r = await req('GET', `/docs/${upXlsx.id}`, t1)
   ok('docs: negative limit falls back to default', negative.headers.get('x-limit') === '100', negative.headers.get('x-limit'))
   console.log('')
 
+  // ============================== WORKFLOW BOOLEANS ==============================
+  // Workflow DTOs have the same @IsBoolean fields that docs/notes had, so they
+  // are exposed to the same implicit string->boolean coercion.
+  console.log('== WORKFLOW BOOLEANS REJECT NON-BOOLEANS ==')
+  tt = await req('POST', '/workflows', t1, {
+    name: 'E2E WF ' + Date.now(),
+    entityType: 'task',
+  })
+  ok('workflows: create with real booleans accepted', tt.status === 200 || tt.status === 201, String(tt.status))
+  const wf = (await json(tt)).data
+  if (wf) {
+    tt = await req('PATCH', `/workflows/${wf.id}`, t1, { isDefault: 'false' })
+    ok('workflows: update with isDefault "false" -> 400', tt.status === 400, String(tt.status))
+    tt = await req('PATCH', `/workflows/${wf.id}`, t1, { isDefault: 0 })
+    ok('workflows: update with numeric 0 -> 400', tt.status === 400, String(tt.status))
+    tt = await req('PATCH', `/workflows/${wf.id}`, t1, { isDefault: true })
+    ok('workflows: update with real boolean is accepted', tt.status < 400, String(tt.status))
+    await req('DELETE', `/workflows/${wf.id}`, t1)
+  }
+  console.log('')
+
   // ============================== SUMMARY ==============================
   console.log(`\nRESULT: ${passed} passed, ${failed} failed`)
   if (failures.length) {
