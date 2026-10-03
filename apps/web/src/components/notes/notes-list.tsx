@@ -7,11 +7,18 @@ import { useTogglePin, useToggleArchive, useDeleteNote } from '@/hooks/use-notes
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { EmptyState } from '@/components/shared/empty-state'
+import { ErrorState } from '@/components/shared/error-state'
+import { Dialog } from '@/components/ui/dialog'
+
+/** See docs-list.tsx: hover alone is unreachable by keyboard and absent on touch. */
+const ACTION_REVEAL =
+  'flex shrink-0 items-center gap-1 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100'
 
 export function NotesList({ notes, onOpen }: { notes: Note[]; onOpen: (id: string) => void }) {
   const pin = useTogglePin()
   const archive = useToggleArchive()
   const remove = useDeleteNote()
+  const [pendingDelete, setPendingDelete] = useState<Note | null>(null)
 
   const sorted = useMemo(
     () =>
@@ -21,6 +28,13 @@ export function NotesList({ notes, onOpen }: { notes: Note[]; onOpen: (id: strin
       }),
     [notes],
   )
+
+  function confirmDelete() {
+    if (!pendingDelete) return
+    const id = pendingDelete.id
+    setPendingDelete(null)
+    remove.mutate(id)
+  }
 
   if (sorted.length === 0) {
     return (
@@ -46,15 +60,17 @@ export function NotesList({ notes, onOpen }: { notes: Note[]; onOpen: (id: strin
               <p className="flex items-center gap-2 text-xs text-muted-foreground">
                 Updated {new Date(note.updatedAt).toLocaleDateString()}
                 {note.isPinned && <Badge variant="secondary" className="text-[10px]">Pinned</Badge>}
+                {note.isArchived && <Badge variant="secondary" className="text-[10px]">Archived</Badge>}
               </p>
             </div>
           </button>
-          <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+          <div className={ACTION_REVEAL}>
             <Button
               size="icon"
               variant="ghost"
               className="h-8 w-8"
               title={note.isPinned ? 'Unpin' : 'Pin'}
+              aria-label={note.isPinned ? `Unpin ${note.title}` : `Pin ${note.title}`}
               onClick={() => pin.mutate({ id: note.id, pinned: !note.isPinned })}
             >
               <Pin className={cn('h-4 w-4', note.isPinned && 'fill-primary text-primary')} />
@@ -64,6 +80,7 @@ export function NotesList({ notes, onOpen }: { notes: Note[]; onOpen: (id: strin
               variant="ghost"
               className="h-8 w-8"
               title={note.isArchived ? 'Restore' : 'Archive'}
+              aria-label={note.isArchived ? `Restore ${note.title}` : `Archive ${note.title}`}
               onClick={() => archive.mutate({ id: note.id, archived: !note.isArchived })}
             >
               {note.isArchived ? <ArchiveRestore className="h-4 w-4" /> : <Archive className="h-4 w-4" />}
@@ -73,22 +90,73 @@ export function NotesList({ notes, onOpen }: { notes: Note[]; onOpen: (id: strin
               variant="ghost"
               className="h-8 w-8 text-destructive"
               title="Delete"
-              onClick={() => remove.mutate(note.id)}
+              aria-label={`Delete ${note.title}`}
+              onClick={() => setPendingDelete(note)}
             >
               <Trash2 className="h-4 w-4" />
             </Button>
           </div>
         </div>
       ))}
+
+      {remove.isError && (
+        <ErrorState
+          error={remove.error}
+          title="Could not delete note"
+          onRetry={() => remove.reset()}
+        />
+      )}
+
+      <Dialog
+        open={!!pendingDelete}
+        onClose={() => setPendingDelete(null)}
+        title="Delete this note?"
+        size="sm"
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setPendingDelete(null)}>Cancel</Button>
+            <Button variant="destructive" disabled={remove.isPending} onClick={confirmDelete}>
+              {remove.isPending ? 'Deleting…' : 'Delete'}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-muted-foreground">
+          &quot;{pendingDelete?.title}&quot; and its contents will be removed from the list.
+        </p>
+      </Dialog>
     </div>
   )
 }
 
-export function NotesToolbar({ onNew, newLabel = 'New Note' }: { onNew: () => void; newLabel?: string }) {
+export function NotesToolbar({
+  onNew,
+  newLabel = 'New Note',
+  showArchived,
+  onToggleArchived,
+}: {
+  onNew: () => void
+  newLabel?: string
+  showArchived?: boolean
+  onToggleArchived?: () => void
+}) {
   return (
-    <div className="flex items-center justify-between">
+    <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="text-sm text-muted-foreground">Shared notes across your workspace.</p>
-      <Button onClick={onNew}><Pencil className="h-4 w-4 mr-1" />{newLabel}</Button>
+      <div className="flex items-center gap-2">
+        {onToggleArchived && (
+          <Button
+            variant={showArchived ? 'default' : 'outline'}
+            size="sm"
+            onClick={onToggleArchived}
+            aria-pressed={!!showArchived}
+          >
+            <Archive className="mr-1 h-4 w-4" />
+            {showArchived ? 'Viewing archived' : 'Archived'}
+          </Button>
+        )}
+        <Button onClick={onNew}><Pencil className="h-4 w-4 mr-1" />{newLabel}</Button>
+      </div>
     </div>
   )
 }

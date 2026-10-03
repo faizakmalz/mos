@@ -243,9 +243,9 @@ scripts/e2e-ui-tests.js                                ~ rewritten (see §8)
 | API E2E | `scripts/e2e-api-tests.cjs` | ✅ **83 / 83** |
 | Permission E2E | `scripts/e2e-permissions-tests.cjs` | ✅ **11 / 11** |
 | Security E2E | `scripts/e2e-security-tests.cjs` | ✅ **17 / 17** (new — cross-tenant isolation) |
-| UI E2E (Playwright) | `scripts/e2e-ui-tests.js` | ✅ **33 / 33** (green 2026-10-02, against a production build) |
+| UI E2E (Playwright) | `scripts/e2e-ui-tests.js` | ✅ **54 / 54** (green 2026-10-02, against a production build) |
 
-All three suites read credentials and workspace IDs from `.env.test` via
+All four suites read credentials and workspace IDs from `.env.test` via
 `scripts/test-env.cjs` (template: `.env.test.example`). No secrets in scripts.
 
 > **Run the UI suite against a production build, not `next dev`.** In dev the server
@@ -401,6 +401,35 @@ docs and notes.
 20. Fix upload detection (case-insensitive, MIME + size validation, error feedback).
 21. Add a request queue to the 401 refresh path in `client.ts`.
 22. Fix `docx-viewer.tsx` error/loading/cleanup handling and theme-aware background.
+
+### Phase 3 — Frontend completion *(~2 days)* — ✅ **complete 2026-10-02**
+
+16. ✅ `ErrorState` now renders on docs, notes (incl. personal), and both dashboard queries.
+    Previously a failed query fell through to the "no documents yet" empty state, which is
+    indistinguishable from a genuinely empty workspace.
+17. ✅ Row actions reachable by keyboard and on touch: `focus-within` plus permanently
+    visible below `md`. Icon buttons gained `aria-label`s. Delete now confirms, with a
+    pending state, and surfaces a delete failure instead of silently doing nothing.
+18. ✅ **Archived view** toggle for docs, notes and personal notes. Archived items were
+    previously unreachable — every query hard-coded `archived:false`, so the restore path
+    could not be exercised from the UI at all.
+19. ✅ Sidebar links to `/notes/personal` and `/docs/personal`, tied to the same
+    module enable/disable flags. Active-state resolution moved to `bestMatchHref()`
+    (longest match wins) because a plain `startsWith` highlighted both `/notes` and
+    `/notes/personal` at once.
+20. ✅ Upload validation moved to `lib/upload.ts`: **case-insensitive** extension check
+    (was `endsWith('.xlsx')`), size limit, MIME check, and a visible error banner.
+21. ✅ 401 refresh serialised behind a shared in-flight promise. Parallel 401s each
+    started their own refresh, rotated the token twice, and replayed with stale tokens.
+22. ✅ `docx-viewer.tsx` handles errors, shows a loading state, empties the container
+    between buffers (renderAsync appends, so documents were stacking), cancels stale
+    renders, and uses a theme-aware frame instead of a hardcoded `bg-white`.
+
+> **Bug found and fixed while verifying item 20.** The stale E2E run against the
+> pre-Phase-3 build proved an uppercase `.XLSX` was silently stored with type `docx` —
+> the original case-sensitivity bug, now covered by a regression test. Verifying these
+> changes by reverting them was worthwhile: it also confirmed the new assertions are not
+> vacuous.
 
 ### Phase 4 — Test foundation *(~2 days)*
 

@@ -62,12 +62,34 @@ export function getStoredAccessToken(): string | null {
 }
 
 /**
+ * In-flight refresh promise, shared by every request that hits a 401.
+ *
+ * Without this, several parallel requests would each start their own refresh.
+ * They raced: the first to return rotated the refresh token, and the others then
+ * replayed with either a stale token or a token the server had already rotated
+ * away -- surfacing as spurious logouts and failed requests.
+ *
+ * Concurrent callers await the same refresh, and `_retry` on the original
+ * request stops the replayed request from looping.
+ */
+let refreshInFlight: Promise<void> | null = null
+
+function ensureRefresh(): Promise<void> {
+  if (!refreshInFlight) {
+    refreshInFlight = refreshTokens().finally(() => {
+      refreshInFlight = null
+    })
+  }
+  return refreshInFlight
+}
+
+/**
  * Axios instance for ManagementOS API.
  * Handles:
  *   - Base URL
  *   - Authorization header injection
  *   - X-Workspace-ID header injection
- *   - 401 → token refresh flow
+ *   - 401 → token refresh flow (serialised, see ensureRefresh)
  *   - 400 with workspace-required message → window event (app redirects)
  *   - Standard error unwrapping
  */
@@ -120,7 +142,7 @@ export function createApiClient(): AxiosInstance {
       ) {
         originalRequest._retry = true
         try {
-          await refreshTokens()
+          await ensureRefresh()
           const newToken = getStoredAccessToken()
           if (newToken) {
             originalRequest.headers.Authorization = `Bearer ${newToken}`

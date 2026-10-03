@@ -354,6 +354,144 @@ async function main() {
     } else {
       ok('download button visible in editor', false, 'no upload doc found')
     }
+
+    // ------------------------------------------------------------------ //
+    // Phase 3 coverage: archived view, delete confirmation, nav, upload.
+    // ------------------------------------------------------------------ //
+
+    console.log('== UPLOAD VALIDATION ==')
+    var txtPath = path.join(process.env.TEMP || '/tmp', 'e2e-not-a-doc-' + Date.now() + '.txt')
+    fs.writeFileSync(txtPath, 'this is not a document')
+    await page.goto(WEB + '/docs')
+    await page.setInputFiles('input[type="file"]', txtPath)
+    var alertVisible = await page.locator('[role="alert"]').first().isVisible().catch(function() { return false })
+    ok('rejects a non-docx/xlsx upload with a visible message', alertVisible)
+    var alertText = alertVisible ? await page.locator('[role="alert"]').first().innerText() : ''
+    ok('upload rejection explains why', /docx|xlsx/i.test(alertText), alertText.slice(0, 80))
+    var afterReject = await apiGet(token, '/docs?scope=workspace')
+    ok('rejected upload created no document',
+      !afterReject.some(function(d) { return d.title.indexOf('e2e-not-a-doc') >= 0 }))
+    // Uppercase extension must be accepted, not misclassified as docx.
+    var upperPath = path.join(process.env.TEMP || '/tmp', 'e2e-sheet-' + Date.now() + '.XLSX')
+    fs.copyFileSync(blankXlsxPath, upperPath)
+    await page.setInputFiles('input[type="file"]', upperPath)
+    var upperTitle = path.basename(upperPath).replace(/\.[^.]+$/, '')
+    var upperRow = page.locator('div.group', { hasText: upperTitle }).first()
+    var upperOk = await upperRow.waitFor({ timeout: 15000 }).then(function() { return true }).catch(function() { return false })
+    ok('uppercase .XLSX upload is accepted', upperOk, upperTitle)
+    if (upperOk) {
+      var upperDocs = await apiGet(token, '/docs?scope=workspace')
+      var upperDoc = upperDocs.find(function(d) { return d.title === upperTitle })
+      if (upperDoc) createdDocIds.push(upperDoc.id)
+      ok('uppercase .XLSX stored as type xlsx', !!upperDoc && upperDoc.type === 'xlsx',
+        upperDoc ? upperDoc.type : 'not found')
+    }
+    // Dismiss the validation banner if present.
+    var dismiss = page.locator('[role="alert"] button', { hasText: 'Dismiss' })
+    if (await dismiss.count()) await dismiss.first().click()
+
+    console.log('== ARCHIVED VIEW ==')
+    await page.goto(WEB + '/docs')
+    await page.locator('button', { hasText: 'Archived' }).first().waitFor()
+    ok('docs: archived toggle present', true)
+    await page.locator('button', { hasText: 'Archived' }).first().click()
+    await page.waitForTimeout(1200)
+    var archivedList = await apiGet(token, '/docs?scope=workspace&archived=true')
+    var archivedRows = await page.locator('div.group').count()
+    ok('docs: archived view lists only archived docs',
+      archivedRows === archivedList.length, `rows=${archivedRows} server=${archivedList.length}`)
+    // Restore something if present, proving the restore path exists in the UI.
+    if (archivedRows > 0) {
+      var restoreBtn = page.locator('div.group').first().locator('[title="Restore"]')
+      if (await restoreBtn.count()) {
+        await restoreBtn.first().click()
+        await page.waitForTimeout(1200)
+        ok('docs: restore action available in archived view', true)
+      }
+    }
+    await page.locator('button', { hasText: 'Archived' }).first().click()
+    await page.waitForTimeout(800)
+
+    await page.goto(WEB + '/notes')
+    await page.locator('button', { hasText: 'Archived' }).first().waitFor()
+    ok('notes: archived toggle present', true)
+    await page.locator('button', { hasText: 'Archived' }).first().click()
+    await page.waitForTimeout(1000)
+    var noteArchived = await apiGet(token, '/notes?scope=workspace&archived=true')
+    var noteRows = await page.locator('div.group').count()
+    ok('notes: archived view lists only archived notes',
+      noteRows === noteArchived.length, `rows=${noteRows} server=${noteArchived.length}`)
+    await page.locator('button', { hasText: 'Archived' }).first().click()
+    await page.waitForTimeout(800)
+
+    console.log('== DELETE CONFIRMATION ==')
+    var delTitle = 'E2E Delete Me ' + Date.now()
+    var delDoc = await (await fetch(API + '/docs', {
+      method: 'POST',
+      headers: Object.assign({}, ah(token), { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ title: delTitle, type: 'docx' }),
+    })).json()
+    delDoc = delDoc.data
+    createdDocIds.push(delDoc.id)
+    await page.goto(WEB + '/docs')
+    var delRow = page.locator('div.group', { hasText: delTitle }).first()
+    await delRow.waitFor()
+    await delRow.hover()
+    await delRow.locator('[title="Delete"]').click()
+    await page.locator('text=Delete this document?').waitFor({ timeout: 10000 })
+    ok('delete asks for confirmation', true)
+    // Cancel must not delete.
+    await page.locator('button', { hasText: 'Cancel' }).last().click()
+    await page.waitForTimeout(1200)
+    var stillThere = await page.getByText(delTitle).count()
+    ok('cancelling the confirmation keeps the document', stillThere > 0)
+    // Confirm must delete.
+    var delRow2 = page.locator('div.group', { hasText: delTitle }).first()
+    await delRow2.hover()
+    await delRow2.locator('[title="Delete"]').click()
+    await page.locator('text=Delete this document?').waitFor({ timeout: 10000 })
+    await page.locator('button', { hasText: /^Delete$/ }).last().click()
+    await page.waitForTimeout(1500)
+    var goneNow = await page.getByText(delTitle).count()
+    ok('confirming the deletion removes the document', goneNow === 0, 'still ' + goneNow)
+
+    console.log('== PERSONAL NAV LINKS ==')
+    await page.goto(WEB + '/docs')
+    var myNotes = page.locator('a[href="/notes/personal"]')
+    var myDocs = page.locator('a[href="/docs/personal"]')
+    ok('sidebar links to /notes/personal', (await myNotes.count()) > 0)
+    ok('sidebar links to /docs/personal', (await myDocs.count()) > 0)
+    await myDocs.first().click()
+    await page.waitForURL('**/docs/personal')
+    ok('My Docs navigates to the personal docs route', page.url().indexOf('/docs/personal') > -1)
+    // Parent must not also be highlighted on the sub-route.
+    var parentActive = await page.locator('a.bg-sidebar-accent[href="/docs"]').count()
+    ok('sub-route highlights only the specific nav item', parentActive === 0, 'parent active=' + parentActive)
+
+    console.log('== ERROR STATE ==')
+    // A failed list query previously rendered the "no documents yet" empty state,
+    // which looks identical to a genuinely empty workspace. Abort the request so
+    // the error branch is exercised deterministically.
+    // React Query retries a failure 3x with exponential backoff (~7s) before it
+    // reports the error, so this has to wait well past that.
+    var RETRY_TIMEOUT = 25000
+    await page.route('**/api/v1/docs**', function(route) { return route.abort('failed') })
+    await page.goto(WEB + '/docs')
+    var docsErr = page.locator('text=Could not load documents')
+    var errorShown = await docsErr.waitFor({ timeout: RETRY_TIMEOUT }).then(function() { return true }).catch(function() { return false })
+    ok('docs: failed query renders an error, not an empty list', errorShown)
+    var emptyShown = await page.locator('text=No documents yet').count()
+    ok('docs: error state replaces the empty state', emptyShown === 0, 'empty=' + emptyShown)
+    var retryShown = await page.locator('button', { hasText: 'Try again' }).count()
+    ok('docs: error state offers a retry', retryShown > 0)
+    await page.unroute('**/api/v1/docs**')
+
+    await page.route('**/api/v1/notes**', function(route) { return route.abort('failed') })
+    await page.goto(WEB + '/notes')
+    var noteErr = page.locator('text=Could not load notes')
+    var noteErrShown = await noteErr.waitFor({ timeout: RETRY_TIMEOUT }).then(function() { return true }).catch(function() { return false })
+    ok('notes: failed query renders an error', noteErrShown)
+    await page.unroute('**/api/v1/notes**')
   } finally {
     for (var i = 0; i < createdNoteIds.length; i++) await apiDelete(token, 'notes', createdNoteIds[i])
     for (var j = 0; j < createdDocIds.length; j++) await apiDelete(token, 'docs', createdDocIds[j])

@@ -9,7 +9,7 @@ import { useAuthStore } from '@/stores/auth.store'
 import { useWorkspaceStore } from '@/stores/workspace.store'
 import { useLogout } from '@/hooks/use-auth'
 import { useWorkspaceSettings } from '@/hooks/use-workspace'
-import { CORE_NAV, OPTIONAL_NAV, isModuleEnabled, type OptionalModuleKey } from '@/lib/nav'
+import { CORE_NAV, OPTIONAL_NAV, PERSONAL_NAV, isModuleEnabled, bestMatchHref, type OptionalModuleKey } from '@/lib/nav'
 
 export function Sidebar() {
   const pathname = usePathname()
@@ -22,6 +22,14 @@ export function Sidebar() {
   const { data: settings } = useWorkspaceSettings(workspace?.id ?? '')
   const disabledModules = settings?.enabledModules ?? []
   const optionalVisible = OPTIONAL_NAV.filter((n) => isModuleEnabled(disabledModules, n.key as OptionalModuleKey))
+  const personalVisible = PERSONAL_NAV.filter((n) => isModuleEnabled(disabledModules, n.module))
+
+  // Longest-match wins so /notes/personal highlights "My Notes" and not "Notes".
+  const activeHref = bestMatchHref(pathname, [
+    ...CORE_NAV.map((n) => n.href),
+    ...optionalVisible.map((n) => n.href),
+    ...personalVisible.map((n) => n.href),
+  ])
 
   const [switcherOpen, setSwitcherOpen] = useState(false)
   const switcherRef = useRef<HTMLDivElement>(null)
@@ -90,7 +98,7 @@ export function Sidebar() {
       {/* Navigation */}
       <nav className="flex-1 space-y-1 overflow-y-auto p-3">
         {CORE_NAV.map(({ href, icon: Icon, label }) => {
-          const active = pathname === href || (href !== '/dashboard' && pathname.startsWith(href))
+          const active = activeHref === href
           return (
             <Link
               key={href}
@@ -114,7 +122,7 @@ export function Sidebar() {
               More
             </p>
             {optionalVisible.map(({ href, icon: Icon, label }) => {
-              const active = pathname === href || (href !== '/dashboard' && pathname.startsWith(href))
+              const active = activeHref === href
               return (
                 <Link
                   key={href}
@@ -131,6 +139,25 @@ export function Sidebar() {
                 </Link>
               )
             })}
+            {personalVisible.length > 0 && (
+              <div className="ml-4 border-l border-sidebar-border pl-2">
+                {personalVisible.map(({ href, icon: Icon, label }) => (
+                  <Link
+                    key={href}
+                    href={href}
+                    className={cn(
+                      'flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors',
+                      activeHref === href
+                        ? 'bg-sidebar-accent text-sidebar-accent-foreground font-medium'
+                        : 'text-sidebar-foreground/70 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground',
+                    )}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    {label}
+                  </Link>
+                ))}
+              </div>
+            )}
           </>
         )}
       </nav>

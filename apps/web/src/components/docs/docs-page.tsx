@@ -1,6 +1,6 @@
 'use client'
 import { useState } from 'react'
-import { FileText, Plus } from 'lucide-react'
+import { FileText, Plus, AlertTriangle, Archive } from 'lucide-react'
 import { useDocs, useCreateDoc, useCreatePersonalDoc, useUploadDoc, useUploadPersonalDoc } from '@/hooks/use-docs'
 import type { DocType } from '@/lib/api/docs'
 import { DocsList, DocsToolbar } from '@/components/docs/docs-list'
@@ -9,7 +9,10 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Spinner } from '@/components/ui/spinner'
 import { EmptyState } from '@/components/shared/empty-state'
+import { ErrorState } from '@/components/shared/error-state'
 import { Dialog } from '@/components/ui/dialog'
+import { getApiErrorMessage } from '@/lib/api/error'
+import { validateDocUpload } from '@/lib/upload'
 
 export type DocsScope = 'workspace' | 'personal' | 'project'
 
@@ -24,16 +27,18 @@ export function DocsPage({
   heading: string
   description: string
 }) {
+  const [showArchived, setShowArchived] = useState(false)
   const params =
     scope === 'project'
-      ? { scope: 'project' as const, projectId, archived: false }
-      : { scope, archived: false }
-  const { data: docs, isLoading } = useDocs(params)
+      ? { scope: 'project' as const, projectId, archived: showArchived }
+      : { scope, archived: showArchived }
+  const { data: docs, isLoading, isError, error, refetch } = useDocs(params)
   const create = scope === 'personal' ? useCreatePersonalDoc() : useCreateDoc()
   const upload = scope === 'personal' ? useUploadPersonalDoc() : useUploadDoc()
   const [openId, setOpenId] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [createType, setCreateType] = useState<DocType>('docx')
+  const [uploadError, setUploadError] = useState<string | null>(null)
 
   const handleCreate = (type: DocType) => {
     setCreateType(type)
@@ -49,9 +54,24 @@ export function DocsPage({
   }
 
   const handleUpload = (file: File) => {
-    const type: DocType = file.name.endsWith('.xlsx') ? 'xlsx' : 'docx'
-    const input = { title: file.name.replace(/\.[^.]+$/, ''), type, ...(projectId ? { projectId } : {}) }
-    upload.mutate({ data: input, file })
+    const check = validateDocUpload(file)
+    if (!check.ok) {
+      setUploadError(check.error ?? 'That file could not be uploaded.')
+      return
+    }
+    setUploadError(null)
+    const input = {
+      title: check.title,
+      type: check.kind,
+      ...(projectId ? { projectId } : {}),
+    }
+    upload.mutate(
+      { data: input, file },
+      {
+        onError: (e) => setUploadError(getApiErrorMessage(e)),
+        onSuccess: () => setUploadError(null),
+      },
+    )
   }
 
   return (
@@ -67,16 +87,42 @@ export function DocsPage({
         onNew={() => handleCreate('docx')}
         onUpload={handleUpload}
         newLabel="New Document"
+        showArchived={showArchived}
+        onToggleArchived={() => setShowArchived((v) => !v)}
       />
+
+      {uploadError && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <div className="flex-1">{uploadError}</div>
+          <button
+            className="text-xs underline underline-offset-2"
+            onClick={() => setUploadError(null)}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {isLoading ? (
         <div className="flex justify-center py-12"><Spinner size="lg" /></div>
+      ) : isError ? (
+        <ErrorState error={error} onRetry={() => void refetch()} title="Could not load documents" />
       ) : docs && docs.length ? (
         <Card>
           <CardContent className="pt-4">
             <DocsList docs={docs} onOpen={setOpenId} />
           </CardContent>
         </Card>
+      ) : showArchived ? (
+        <EmptyState
+          icon={Archive}
+          title="Nothing archived"
+          description="Archived documents will appear here, where you can restore them."
+        />
       ) : (
         <EmptyState
           icon={FileText}

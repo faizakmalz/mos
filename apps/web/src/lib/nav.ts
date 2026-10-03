@@ -38,6 +38,42 @@ export const OPTIONAL_NAV: NavItem[] = [
 
 export const OPTIONAL_MODULE_KEYS = OPTIONAL_NAV.map((n) => n.key) as OptionalModuleKey[]
 
+/**
+ * Personal scopes. These were unreachable: /notes/personal and /docs/personal
+ * existed as routes but nothing linked to them, so archived and personal items
+ * could only be reached by typing the URL.
+ *
+ * `module` ties each entry to the same enable/disable flag as its parent module.
+ */
+export interface PersonalNavItem {
+  href: string
+  icon: LucideIcon
+  label: string
+  module: OptionalModuleKey
+}
+
+export const PERSONAL_NAV: PersonalNavItem[] = [
+  { href: '/notes/personal', icon: NotebookPen, label: 'My Notes', module: 'notes' },
+  { href: '/docs/personal', icon: FileText, label: 'My Docs', module: 'docs' },
+]
+
+/**
+ * Picks the nav entry that best matches a pathname.
+ *
+ * A plain `startsWith` marks both /notes and /notes/personal active at once, so
+ * the longest matching href wins and the sub-route wins over its parent.
+ */
+export function bestMatchHref(pathname: string, hrefs: string[]): string | null {
+  let best: string | null = null
+  for (const href of hrefs) {
+    const matches = pathname === href || pathname.startsWith(`${href}/`)
+    if (matches && (best === null || href.length > best.length)) {
+      best = href
+    }
+  }
+  return best
+}
+
 export const OPTIONAL_MODULE_LABELS: Record<OptionalModuleKey, string> = {
   teams: 'Teams',
   goals: 'Goals',

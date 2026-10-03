@@ -6,6 +6,7 @@ import { useWorkspaceSummary } from '@/hooks/use-ai'
 import { useProjects } from '@/hooks/use-projects'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Spinner } from '@/components/ui/spinner'
+import { ErrorState } from '@/components/shared/error-state'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
@@ -38,7 +39,13 @@ function MetricCard({
 function ActivityFeed() {
   const [limit, setLimit] = useState(10)
   const [filter, setFilter] = useState<string>('all')
-  const { data, isLoading } = useWorkspaceActivity({ limit })
+  const {
+    data,
+    isLoading,
+    isError: activityError,
+    error: activityErr,
+    refetch: refetchActivity,
+  } = useWorkspaceActivity({ limit })
   const { data: projects } = useProjects()
 
   const eventLabel: Record<string, string> = {
@@ -83,13 +90,21 @@ function ActivityFeed() {
   }, {})
   const groupOrder = Object.keys(grouped).sort((a, b) => (a === 'Workspace' ? 1 : b === 'Workspace' ? -1 : 0))
 
-  return (
+return (
     <div className="space-y-4">
       <Select value={filter} onValueChange={setFilter} className="w-56" options={projectOptions} placeholder="Filter by project" />
-      {filtered.length === 0 && (
-        <p className="text-sm text-muted-foreground text-center py-4">No recent activity</p>
-      )}
-      {groupOrder.map((group) => (
+      {activityError ? (
+        <ErrorState
+          error={activityErr}
+          title="Could not load activity"
+          onRetry={() => void refetchActivity()}
+        />
+      ) : (
+        <>
+          {filtered.length === 0 && (
+            <p className="text-sm text-muted-foreground text-center py-4">No recent activity</p>
+          )}
+          {groupOrder.map((group) => (
         <div key={group}>
           <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group}</p>
           <div className="space-y-3">
@@ -108,17 +123,25 @@ function ActivityFeed() {
           </div>
         </div>
       ))}
-      {hasMore && (
+{hasMore && (
         <Button variant="outline" size="sm" className="w-full" onClick={() => setLimit(limit + 10)}>
           Load more
         </Button>
+      )}
+        </>
       )}
     </div>
   )
 }
 
 export default function DashboardPage() {
-  const { data: metrics, isLoading: metricsLoading } = useWorkspaceMetrics()
+  const {
+    data: metrics,
+    isLoading: metricsLoading,
+    isError: metricsError,
+    error: metricsErr,
+    refetch: refetchMetrics,
+  } = useWorkspaceMetrics()
   const { data: myMetrics } = useMyMetrics()
   const { data: aiSummary, isLoading: aiLoading } = useWorkspaceSummary()
 
@@ -131,6 +154,12 @@ export default function DashboardPage() {
         </h2>
         {metricsLoading ? (
           <div className="flex items-center justify-center h-32"><Spinner /></div>
+        ) : metricsError ? (
+          <ErrorState
+            error={metricsErr}
+            title="Could not load workspace metrics"
+            onRetry={() => void refetchMetrics()}
+          />
         ) : (
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <MetricCard icon={FolderKanban} label="Active Projects" value={metrics?.activeProjects ?? 0} sub={`${metrics?.totalProjects ?? 0} total`} />
