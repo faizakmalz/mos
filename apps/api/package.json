@@ -7,10 +7,11 @@
     "dev": "nest start --watch",
     "start": "node dist/main",
     "lint": "eslint \"{src,test}/**/*.ts\" --fix",
-    "test": "jest --passWithNoTests",
+    "test": "jest",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "typeorm": "node scripts/typeorm-loader.js",
+    "typecheck": "tsc --noEmit",
     "db:migrate": "npm run typeorm -- migration:run -d src/database/data-source.ts",
     "db:migrate:revert": "npm run typeorm -- migration:revert -d src/database/data-source.ts",
     "db:migrate:generate": "npm run typeorm -- migration:generate -d src/database/data-source.ts",
@@ -73,7 +74,12 @@
     "rootDir": "src",
     "testRegex": ".*\\.spec\\.ts$",
     "transform": {
-      "^.+\\.(t|j)s$": "ts-jest"
+      "^.+\\.(t|j)s$": [
+        "ts-jest",
+        {
+          "isolatedModules": true
+        }
+      ]
     },
     "collectCoverageFrom": [
       "**/*.(t|j)s"

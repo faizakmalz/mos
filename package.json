@@ -14,6 +14,8 @@
     "test": "turbo run test",
     "db:migrate": "turbo run db:migrate --filter=@mos/api",
     "db:seed": "turbo run db:seed --filter=@mos/api",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test:unit": "npm test --workspaces --if-present",
     "test:e2e:api": "node scripts/e2e-api-tests.cjs",
     "test:e2e:permissions": "node scripts/e2e-permissions-tests.cjs",
     "test:e2e:security": "node scripts/e2e-security-tests.cjs",

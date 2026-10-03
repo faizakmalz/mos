@@ -46,6 +46,23 @@ async function makeRealDocx(title, text) {
   return Packer.toBuffer(doc)
 }
 
+/**
+ * Polls until the note has both the expected title and body on the server.
+ *
+ * The editor saves on a debounce (400ms title / 600ms body), so closing the sheet
+ * on a fixed timer can beat the flush. Returns the persisted note, or null.
+ */
+async function waitForNotePersisted(token, title, bodyText, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const list = await apiGet(token, '/notes?scope=workspace')
+    const hit = list.find(function (n) { return n.title === title })
+    if (hit && JSON.stringify(hit.content || []).indexOf(bodyText) >= 0) return hit
+    await new Promise(function (r) { setTimeout(r, 400) })
+  }
+  return null
+}
+
 async function main() {
   const token = await apiLogin()
 
@@ -291,7 +308,11 @@ async function main() {
     await nti.fill(noteTitle)
     await page.click('.ProseMirror')
     await page.keyboard.type('Note body typed by E2E.')
-    await page.waitForTimeout(900)
+    // Both the title (400ms) and body (600ms) saves are debounced, so a fixed
+    // sleep can close the sheet before either has flushed. That was the source of
+    // an intermittent failure: the note was saved as "Untitled note" with null
+    // content. Poll the server instead of guessing.
+    await waitForNotePersisted(token, noteTitle, 'Note body typed by E2E.')
     await page.keyboard.press('Escape')
     await page.waitForSelector('.ProseMirror', { state: 'detached' })
     var nRow = page.locator('div.group', { hasText: noteTitle }).first()
@@ -299,8 +320,10 @@ async function main() {
     ok('note appears in list', true)
     var notesList = await apiGet(token, '/notes?scope=workspace')
     var myNote = notesList.find(function(n) { return n.title === noteTitle })
-    createdNoteIds.push(myNote.id)
-    ok('note content persisted server-side', JSON.stringify(myNote.content).indexOf('Note body typed by E2E.') >= 0)
+    if (myNote) createdNoteIds.push(myNote.id)
+    ok('note content persisted server-side',
+      !!myNote && JSON.stringify(myNote.content).indexOf('Note body typed by E2E.') >= 0,
+      myNote ? JSON.stringify(myNote.content).slice(0, 100) : 'note not found')
 
     await nRow.hover()
     await nRow.locator('[title="Pin"]').click()

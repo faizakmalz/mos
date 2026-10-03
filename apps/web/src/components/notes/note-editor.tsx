@@ -1,5 +1,5 @@
 'use client'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useEditor, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import TaskList from '@tiptap/extension-task-list'
@@ -16,6 +16,14 @@ interface NoteEditorProps {
 }
 
 export function NoteEditor({ value, onChange, className, placeholder, editable = true }: NoteEditorProps) {
+  // True once the user has typed in this editor.
+  //
+  // Opening a newly created note mounts this editor before the note's GET has
+  // resolved, so `value` arrives late. Syncing it in unconditionally would
+  // replace whatever the user had already typed with the server's older copy --
+  // silently discarding their edits.
+  const userEdited = useRef(false)
+
   const editor = useEditor({
     extensions: [
       StarterKit,
@@ -31,17 +39,30 @@ export function NoteEditor({ value, onChange, className, placeholder, editable =
       },
     },
     onUpdate: ({ editor }) => {
+      userEdited.current = true
       onChange?.(editor.getJSON().content ?? [])
     },
   })
 
+  // A different note is a different document: allow its content to be adopted.
+  useEffect(() => {
+    userEdited.current = false
+  }, [value])
+
   // Sync external value changes (e.g. loading a different note) into the editor.
   useEffect(() => {
     if (!editor) return
+    // Never overwrite local edits with a late-arriving server value.
+    if (userEdited.current) return
     const current = editor.getJSON().content ?? []
     const incoming = JSON.stringify(value ?? [])
     if (JSON.stringify(current) !== incoming) {
-      editor.commands.setContent(value && value.length ? ({ type: 'doc', content: value } as any) : '')
+      // emitUpdate:false so adopting server content does not mark the editor
+      // dirty, otherwise this sync would block the next legitimate sync.
+      editor.commands.setContent(
+        value && value.length ? ({ type: 'doc', content: value } as any) : '',
+        { emitUpdate: false },
+      )
     }
   }, [editor, value])
 

@@ -85,20 +85,22 @@ type SnapshotLike = {
 export async function snapshotToXlsxBlob(snapshot: SnapshotLike | null | undefined): Promise<Blob> {
   const XLSX = await import('xlsx')
   const out = XLSX.utils.book_new()
-  if (!snapshot || !snapshot.sheets) {
-    // empty workbook fallback
+
+  const sheets = snapshot?.sheets ?? {}
+  const order = snapshot?.sheetOrder?.length
+    ? snapshot.sheetOrder.filter((id) => sheets[id])
+    : Object.keys(sheets)
+
+  // An xlsx cannot contain zero sheets, and SheetJS throws "Workbook is empty".
+  // A snapshot with no sheets is still a legitimate thing to save (an empty
+  // workbook the user never edited), so emit a single blank sheet rather than
+  // failing the save.
+  if (order.length === 0) {
     XLSX.utils.book_append_sheet(out, XLSX.utils.aoa_to_sheet([[]]), 'Sheet1')
-    const bytes = XLSX.write(out, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer
-    return new Blob([bytes], {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    })
   }
-  const order = snapshot.sheetOrder?.length
-    ? snapshot.sheetOrder.filter((id) => snapshot.sheets[id])
-    : Object.keys(snapshot.sheets)
 
   order.forEach((id, idx) => {
-    const sh = snapshot.sheets[id]
+    const sh = sheets[id]
     const ws: Record<string, unknown> = {}
     let maxRow = 0
     let maxCol = 0

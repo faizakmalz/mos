@@ -26,7 +26,18 @@ export function NoteEditorSheet({ id, onClose }: { id: string | null; onClose: (
   const debouncedTitle = useDebouncedValue(title, 400)
 
   useEffect(() => {
-    // Switching notes: adopt server state, clear dirty.
+    // A newly opened note starts with a clean slate: allow the server title to be
+    // adopted once it arrives.
+    titleDirty.current = false
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id])
+
+  useEffect(() => {
+    // Opening a new note makes the editor typeable straight away, while the
+    // GET for that note is still in flight. If the user starts typing before it
+    // lands, adopting the server title here would wipe what they typed -- the
+    // note would be saved as "Untitled note". Only adopt when untouched.
+    if (titleDirty.current) return
     titleDirty.current = false
     setTitle(note?.title ?? '')
     // eslint-disable-next-line react-hooks/exhaustive-deps
