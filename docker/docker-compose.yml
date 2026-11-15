@@ -103,11 +103,11 @@ services:
       context: ..
       dockerfile: docker/Dockerfile.web
       args:
-        # NEXT_PUBLIC_* values are inlined into the client bundle at BUILD time.
-        # This must therefore be the API URL the BROWSER can reach, not the
-        # compose service name — the browser never talks to the api container
-        # directly over the docker network.
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+        # Where the server-side /api/* rewrite points. The browser calls a
+        # relative /api/*, so no NEXT_PUBLIC_API_URL is needed and the same
+        # image works behind localhost, the tailnet, or a VPS. Next resolves
+        # rewrites() at build time, hence a build arg.
+        API_INTERNAL_URL: ${API_INTERNAL_URL:-http://api:8000}
     container_name: mos-web
     restart: unless-stopped
     environment:

@@ -16,10 +16,16 @@ RUN npm ci --ignore-scripts || npm install --ignore-scripts
 FROM deps AS builder
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
-# NEXT_PUBLIC_* values are inlined into the client bundle, so they must be passed
-# in at build time rather than at runtime.
-ARG NEXT_PUBLIC_API_URL
-ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+# No NEXT_PUBLIC_API_URL build arg: the browser calls a relative /api/*, so the
+# API origin never enters the client bundle. That is what lets one image serve
+# localhost, the tailnet and a VPS unchanged.
+#
+# API_INTERNAL_URL is the rewrite destination. Next evaluates rewrites() at BUILD
+# time and serialises them into .next/routes-manifest.json, so it must be present
+# here rather than being a runtime environment variable. The default keeps a bare
+# `docker build` working; compose overrides it with the api service DNS name.
+ARG API_INTERNAL_URL=http://localhost:8000
+ENV API_INTERNAL_URL=$API_INTERNAL_URL
 # Workspace names are @mos/api and @mos/web; `--filter=web` matched nothing.
 RUN npm run build --workspace @mos/web
 

@@ -19,9 +19,30 @@ const nextConfig: NextConfig = {
     ],
   },
 
-  // No dev proxy: the browser calls the API cross-origin on NEXT_PUBLIC_API_URL
-  // (see src/lib/api/client.ts) and relies on the API's CORS policy. Do not add
-  // an `/api/*` rewrite here — the client would never route through it.
+  /**
+   * Same-origin API proxy.
+   *
+   * The browser only ever calls a relative `/api/...`, so the app works
+   * unchanged at localhost:3000, on the tailnet (https://mos.<tailnet>:8443),
+   * and later on a VPS. Without this, the API origin has to be baked into the
+   * client bundle at build time, which meant editing .env.local every time the
+   * app was reached from a different host.
+   *
+   * The rewrite is evaluated server-side, so `API_INTERNAL_URL` is never sent to
+   * the browser:
+   *   - local dev  -> http://localhost:8000
+   *   - compose    -> http://api:8000
+   * Requests therefore stay same-origin and the API's CORS policy never applies.
+   */
+  async rewrites() {
+    const apiInternalUrl = process.env.API_INTERNAL_URL ?? 'http://localhost:8000'
+    return [
+      {
+        source: '/api/:path*',
+        destination: `${apiInternalUrl}/api/:path*`,
+      },
+    ]
+  },
 }
 
 

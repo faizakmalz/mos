@@ -302,9 +302,10 @@ conclusion than the earlier notes above:
 5. ✅ `playwright` added to `apps/web` devDependencies.
 6. ✅ `.env.example` → `R2_*`; `@types/react` aligned to v19 (root `overrides` required).
 
-**Also in this cycle:** API port moved 3001 → **8000** (frontend stays 3000) and the dead
-`next dev` API proxy in `next.config.ts` removed, since the browser calls the API
-cross-origin via `NEXT_PUBLIC_API_URL` and relies on CORS.
+**Also in this cycle:** API port moved 3001 → **8000** (frontend stays 3000). The
+`next dev` API proxy was later **restored** in `next.config.ts`: the browser calls
+a relative `/api/*` and Next rewrites it server-side to `API_INTERNAL_URL`, so the
+app is origin-agnostic (localhost, tailnet, VPS) and no longer depends on CORS.
 
 ### Phase 1 — Security hardening *(~1 day)*
 

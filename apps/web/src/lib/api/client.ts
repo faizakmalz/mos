@@ -1,6 +1,17 @@
 import axios, { type AxiosInstance, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
+/**
+ * API origin for the browser.
+ *
+ * Empty by default: requests go to the current origin's `/api/*`, which
+ * `next.config.ts` rewrites server-side to `API_INTERNAL_URL`. That keeps the
+ * app origin-agnostic (localhost, tailnet, VPS) and avoids cross-origin CORS.
+ *
+ * An absolute value may still be set (e.g. for API-only consumers in tests);
+ * a trailing slash or `/api` suffix is stripped so the `/api/v1` paths below
+ * never double up.
+ */
+const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? '').replace(/\/+$/, '').replace(/\/api$/, '')
 
 export const TOKEN_KEYS = {
   ACCESS: 'mos_access_token',
