@@ -171,10 +171,30 @@ async function main() {
   r = await req('POST', '/docs', t1, { title: 'Bad', type: 'pdf' })
   ok('docs: invalid type rejected (400)', r.status === 400, String(r.status))
 
-  // lists + filters
+// lists + filters
+  //
+  // `scope=workspace` filters to docs with no projectId (see doc.service findAll),
+  // so this needs its own workspace-level xlsx. Relying on a doc left behind by an
+  // earlier run made the suite pass only against a database that had been used
+  // before, and fail on a clean one.
+  r = await req('POST', '/docs', t1, { title: 'Suite Xlsx Workspace', type: 'xlsx' })
+  ok('docs: create workspace-level xlsx', r.status === 200 || r.status === 201, String(r.status))
+  const dXlsxWs = (await json(r)).data
+
   r = await req('GET', '/docs?scope=workspace&type=xlsx', t1)
   let dl = (await json(r)).data
-  ok('docs: type filter returns only xlsx', dl.length > 0 && dl.every(d => d.type === 'xlsx'))
+  ok(
+    'docs: type filter returns only xlsx',
+    dl.some(d => d.id === dXlsxWs.id) && dl.every(d => d.type === 'xlsx'),
+    `got ${dl.length} rows`,
+  )
+  r = await req('GET', '/docs?scope=workspace&type=docx', t1)
+  dl = (await json(r)).data
+  ok(
+    'docs: docx filter excludes the workspace xlsx',
+    !dl.some(d => d.id === dXlsxWs.id) && dl.every(d => d.type === 'docx'),
+    `got ${dl.length} rows`,
+  )
   r = await req('GET', `/docs?scope=project&projectId=${PROJECT}`, t1)
   dl = (await json(r)).data
   ok('docs: project scope contains project doc', dl.some(d => d.id === dXlsx.id) && dl.every(d => d.projectId === PROJECT))
@@ -378,6 +398,97 @@ r = await req('GET', `/docs/${upXlsx.id}`, t1)
     ok('workflows: update with real boolean is accepted', tt.status < 400, String(tt.status))
     await req('DELETE', `/workflows/${wf.id}`, t1)
   }
+  console.log('')
+
+  // ============================== WORKFLOW CONFIGURATION ==============================
+  // The workflow engine had no way to create a state or a transition after the
+  // workflow itself, so `validateTransition` could only ever match rows inserted
+  // by hand. These cover the write endpoints and the invariants.
+  console.log('== WORKFLOW STATES AND TRANSITIONS ARE CONFIGURABLE ==')
+
+  tt = await req('POST', '/workflows', t1, {
+    name: 'E2E WF states ' + Date.now(),
+    entityType: 'task',
+    states: [
+      { name: 'Backlog', position: 0, isInitial: true },
+      { name: 'Doing', position: 1 },
+      { name: 'Done', position: 2, isFinal: true },
+    ],
+    transitions: [
+      { fromState: 'Backlog', toState: 'Doing' },
+      { fromState: 'Doing', toState: 'Done', name: 'finish' },
+    ],
+  })
+  ok('workflows: create with states + transitions -> 201', tt.status === 201, String(tt.status))
+  const wfc = (await json(tt)).data
+
+  if (wfc) {
+    tt = await req('GET', `/workflows/${wfc.id}`, t1)
+    const withStates = (await json(tt)).data
+    ok('workflows: created workflow has 3 states', withStates?.states?.length === 3,
+      `got ${withStates?.states?.length}`)
+
+    const doing = withStates?.states?.find((s) => s.name === 'Doing')
+    const done = withStates?.states?.find((s) => s.name === 'Done')
+
+    tt = await req('GET', `/workflows/${wfc.id}/transitions?currentStateId=${withStates?.states?.[0]?.id}`, t1)
+    ok('workflows: available transitions from initial state -> 1', tt.status < 400, String(tt.status))
+
+    // The point of the feature: a declared transition validates, an undeclared one does not.
+    tt = await req('GET',
+      `/workflows/${wfc.id}/validate-transition?fromStateId=${withStates?.states?.[0]?.id}&toStateId=${doing?.id}`, t1)
+    ok('workflows: declared transition validates', (await json(tt)).data?.valid === true)
+
+    tt = await req('GET',
+      `/workflows/${wfc.id}/validate-transition?fromStateId=${done?.id}&toStateId=${withStates?.states?.[0]?.id}`, t1)
+    ok('workflows: undeclared reverse transition is invalid', (await json(tt)).data?.valid === false)
+
+    tt = await req('POST', `/workflows/${wfc.id}/states`, t1, { name: 'Blocked' })
+    ok('workflows: add state -> 201', tt.status === 201, String(tt.status))
+    const blocked = (await json(tt)).data
+
+    tt = await req('POST', `/workflows/${wfc.id}/transitions`, t1, {
+      fromStateId: doing?.id,
+      toStateId: blocked?.id,
+    })
+    ok('workflows: add transition -> 201', tt.status === 201, String(tt.status))
+
+    tt = await req('POST', `/workflows/${wfc.id}/transitions`, t1, {
+      fromStateId: doing?.id,
+      toStateId: blocked?.id,
+    })
+    ok('workflows: duplicate transition -> 400', tt.status === 400, String(tt.status))
+
+    tt = await req('POST', `/workflows/${wfc.id}/transitions`, t1, {
+      fromStateId: doing?.id,
+      toStateId: doing?.id,
+    })
+    ok('workflows: self-transition -> 400', tt.status === 400, String(tt.status))
+
+    tt = await req('DELETE', `/workflows/${wfc.id}/states/${blocked?.id}`, t1)
+    ok('workflows: delete state -> 2xx', tt.status >= 200 && tt.status < 300, String(tt.status))
+
+    tt = await req('DELETE', `/workflows/${wfc.id}`, t1)
+    ok('workflows: delete workflow -> 2xx', tt.status >= 200 && tt.status < 300, String(tt.status))
+  }
+
+  tt = await req('POST', '/workflows', t1, {
+    name: 'E2E WF bad transition ' + Date.now(),
+    entityType: 'task',
+    states: [{ name: 'Only', position: 0 }],
+    transitions: [{ fromState: 'Only', toState: 'Missing' }],
+  })
+  ok('workflows: transition referencing unknown state -> 400', tt.status === 400, String(tt.status))
+
+  tt = await req('POST', '/workflows', t1, {
+    name: 'E2E WF two initials ' + Date.now(),
+    entityType: 'task',
+    states: [
+      { name: 'A', position: 0, isInitial: true },
+      { name: 'B', position: 1, isInitial: true },
+    ],
+  })
+  ok('workflows: two initial states -> 400', tt.status === 400, String(tt.status))
   console.log('')
 
   // ============================== SUMMARY ==============================

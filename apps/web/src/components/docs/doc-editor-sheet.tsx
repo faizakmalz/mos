@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
-import { Download, FileText, FileSpreadsheet } from 'lucide-react'
+import { Download } from 'lucide-react'
 import mammoth from 'mammoth'
 import { useDoc, useUpdateDoc, useSaveDocFile } from '@/hooks/use-docs'
 import { docsApi } from '@/lib/api/docs'
@@ -125,8 +125,6 @@ export function DocEditorSheet({ id, onClose, editable = true }: { id: string | 
     a.click()
     URL.revokeObjectURL(url)
   }
-
-  const icon = doc?.type === 'xlsx' ? FileSpreadsheet : FileText
 
   return (
     <Sheet

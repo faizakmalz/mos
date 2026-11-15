@@ -23,6 +23,9 @@ export interface MemberContext {
 }
 
 declare global {
+  // Declaration merging with Express.Request is the framework's documented
+  // augmentation idiom, not a value namespace.
+  // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express {
     interface Request {
       memberContext?: MemberContext

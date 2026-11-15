@@ -153,6 +153,26 @@ async function main() {
     ok('permitted AI chat without OPENAI_API_KEY -> 503', chat.status === 503, `got ${chat.status}`)
   }
 
+  console.log('\n== WORKFLOW WRITE ROUTES ARE TENANT ISOLATED ==')
+  // The workflow state/transition endpoints are new. A non-member must be
+  // rejected before any workflow lookup happens, so an arbitrary uuid is enough:
+  // MemberContextGuard fails closed on the header workspace.
+  const wfId = '11111111-2222-3333-4444-555555555555'
+  const wfWrites = [
+    ['POST', `/workflows/${wfId}/states`, { name: 'Injected' }],
+    ['POST', `/workflows/${wfId}/transitions`, { fromStateId: wfId, toStateId: wfId }],
+    ['DELETE', `/workflows/${wfId}/states/${wfId}`, undefined],
+    ['DELETE', `/workflows/${wfId}`, undefined],
+  ]
+  for (const [method, url, body] of wfWrites) {
+    const res = await fetch(API + url, {
+      method,
+      headers: { ...headers(t2, foreignWs), 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+    })
+    ok(`non-member ${method} ${url.replace(wfId, ':id')} -> 403`, res.status === 403, `got ${res.status}`)
+  }
+
   console.log('\n== COMMENT PERMISSIONS USE comment.* NOT task.update ==')
   const commentsRead = await fetch(`${API}/comments?taskId=${cfg.projectId}`, {
     headers: headers(t1, OWN_WS),

@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
-import { writeWorkspaceId, browserClearAuth, TOKEN_KEYS } from '@/lib/api/client'
+import { writeWorkspaceId, TOKEN_KEYS } from '@/lib/api/client'
 
 export interface WorkspaceSummary {
   id: string

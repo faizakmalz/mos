@@ -17,22 +17,40 @@ export interface WorkflowTransition {
   workflowId: string
   fromStateId: string
   toStateId: string
-  name: string
-  description: string | null
+  name: string | null
+  requiredRole: string | null
 }
 
+/**
+ * Mirrors `WorkflowEntity`. The previous interface declared `description`,
+ * `status` and `workspaceId`-bearing nested states, none of which exist on the
+ * entity — sending them was rejected by `forbidNonWhitelisted`.
+ */
 export interface Workflow {
   id: string
   workspaceId: string
-  entityType: string
+  entityType: 'project' | 'task' | 'goal'
   name: string
-  description: string | null
   isDefault: boolean
-  status: 'active' | 'inactive'
   states: WorkflowState[]
-  transitions: WorkflowTransition[]
   createdAt: string
   updatedAt: string
+}
+
+export interface WorkflowStateInput {
+  name: string
+  color?: string
+  position: number
+  isInitial?: boolean
+  isFinal?: boolean
+}
+
+/** Transitions reference their endpoints by state *name* on create. */
+export interface WorkflowTransitionInput {
+  fromState: string
+  toState: string
+  name?: string
+  requiredRole?: string
 }
 
 export const workflowsApi = {
@@ -46,11 +64,30 @@ export const workflowsApi = {
 
   create: (data: {
     name: string
-    entityType: string
-    description?: string
-    states?: Array<Omit<WorkflowState, 'id' | 'workflowId'>>
-    transitions?: Array<Omit<WorkflowTransition, 'id' | 'workflowId'>>
+    entityType: Workflow['entityType']
+    states?: WorkflowStateInput[]
+    transitions?: WorkflowTransitionInput[]
   }) => apiClient.post<ApiSuccessResponse<Workflow>>('/workflows', data),
+
+  addState: (
+    id: string,
+    data: Partial<WorkflowStateInput> & { name: string },
+  ) =>
+    apiClient.post<ApiSuccessResponse<WorkflowState>>(`/workflows/${id}/states`, data),
+
+  addTransition: (
+    id: string,
+    data: { fromStateId: string; toStateId: string; name?: string; requiredRole?: string },
+  ) =>
+    apiClient.post<ApiSuccessResponse<WorkflowTransition>>(
+      `/workflows/${id}/transitions`,
+      data,
+    ),
+
+  removeState: (id: string, stateId: string) =>
+    apiClient.delete(`/workflows/${id}/states/${stateId}`),
+
+  remove: (id: string) => apiClient.delete(`/workflows/${id}`),
 
   update: (id: string, data: Partial<Workflow>) =>
     apiClient.patch<ApiSuccessResponse<Workflow>>(`/workflows/${id}`, data),

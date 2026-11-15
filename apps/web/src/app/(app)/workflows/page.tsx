@@ -43,7 +43,7 @@ export default function WorkflowsPage() {
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {workflows?.map((w) => (
-            <WorkflowCard key={w.id} workflowId={w.id} expanded={expanded === w.id} onExpand={() => setExpanded(expanded === w.id ? null : w.id)} />
+            <WorkflowCard key={w.id} workflowId={w.id} onExpand={() => setExpanded(expanded === w.id ? null : w.id)} />
           ))}
         </div>
       )}
@@ -60,9 +60,8 @@ export default function WorkflowsPage() {
   )
 }
 
-function WorkflowCard({ workflowId, expanded, onExpand }: {
+function WorkflowCard({ workflowId, onExpand }: {
   workflowId: string
-  expanded: boolean
   onExpand: () => void
 }) {
   const { data: workflow, isLoading } = useWorkflow(workflowId)

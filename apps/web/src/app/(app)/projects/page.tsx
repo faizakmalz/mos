@@ -8,7 +8,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Badge, badgeVariants } from '@/components/ui/badge'
+import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { FormField } from '@/components/ui/form-field'
 import { EmptyState } from '@/components/shared/empty-state'
@@ -79,6 +79,13 @@ function ProjectCard({ project }: { project: Project }) {
 
   const statuses = ['draft', 'planned', 'active', 'on_hold', 'completed', 'cancelled']
 
+  // The whole card is a <Link>, so any control inside it must suppress the
+  // navigation or clicking a status also opens the project.
+  const stopCardNavigation = (e: React.MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+  }
+
   return (
     <Link href={`/projects/${project.id}`}>
       <Card className="hover:border-primary/50 transition-colors cursor-pointer">
@@ -90,7 +97,7 @@ function ProjectCard({ project }: { project: Project }) {
                 <p className="mt-1 text-xs text-muted-foreground truncate">{project.description}</p>
               )}
             </div>
-            <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.preventDefault()}>
+            <div className="flex items-center gap-1 shrink-0">
               <Badge variant={statusVariant[project.status] ?? 'secondary'} className="shrink-0 capitalize text-xs">
                 {project.status.replace('_', ' ')}
               </Badge>
@@ -99,7 +106,7 @@ function ProjectCard({ project }: { project: Project }) {
                   variant="ghost"
                   size="icon"
                   className="h-7 w-7"
-                  onClick={() => setOpen(!open)}
+                  onClick={stopCardNavigation}
                   aria-label="Project actions"
                 >
                   <MoreHorizontal className="h-4 w-4" />
@@ -111,7 +118,7 @@ function ProjectCard({ project }: { project: Project }) {
                       <button
                         key={s}
                         className="w-full rounded px-2 py-1.5 text-left text-sm capitalize hover:bg-accent"
-                        onClick={() => { updateStatus.mutate(s); setOpen(false) }}
+                        onClick={(e) => { stopCardNavigation(e); updateStatus.mutate(s); setOpen(false) }}
                       >
                         {s.replace('_', ' ')}
                       </button>
@@ -119,7 +126,7 @@ function ProjectCard({ project }: { project: Project }) {
                     <div className="my-1 border-t" />
                     <button
                       className="w-full rounded px-2 py-1.5 text-left text-sm text-destructive hover:bg-accent"
-                      onClick={() => { archive.mutate(project.id); setOpen(false) }}
+                      onClick={(e) => { stopCardNavigation(e); archive.mutate(project.id); setOpen(false) }}
                     >
                       Archive
                     </button>

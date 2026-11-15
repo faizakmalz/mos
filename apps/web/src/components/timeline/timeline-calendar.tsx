@@ -5,7 +5,7 @@ import { useAllTasks } from '@/hooks/use-tasks'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import type { TimelineEvent } from '@/lib/api/timeline'
-import type { Task } from '@/lib/api/tasks'
+
 
 interface CalendarItem {
   date: string // yyyy-mm-dd

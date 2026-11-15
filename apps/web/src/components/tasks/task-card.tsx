@@ -24,24 +24,41 @@ interface TaskCardProps {
   task: Task
   onClick?: () => void
   commentCount?: number
-  index: number
   dragging?: boolean
 }
 
-export function TaskCard({ task, onClick, commentCount, index, dragging }: TaskCardProps) {
+export function TaskCard({ task, onClick, commentCount, dragging }: TaskCardProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
   })
 
   const overdue = task.dueDate && new Date(task.dueDate).getTime() < Date.now() && task.status !== 'done'
 
+  // dnd-kit claims onKeyDown (space lifts the card for keyboard dragging), so the
+  // open-on-Enter handler is composed with it rather than spread over the top.
+  // Space is deliberately left to dnd-kit: opening the task there would make the
+  // card undraggable by keyboard.
+  const { onKeyDown: onSortKeyDown, ...sortListeners } = listeners ?? {}
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    onSortKeyDown?.(event)
+    if (event.key === 'Enter' && onClick) {
+      event.preventDefault()
+      onClick()
+    }
+  }
+
   return (
     <div
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       {...attributes}
-      {...listeners}
+      {...sortListeners}
       onClick={onClick}
+      onKeyDown={handleKeyDown}
+      role="button"
+      tabIndex={0}
+      aria-label={`Open task ${task.title}`}
       className={cn(
         'group relative rounded-md border bg-background p-3 shadow-sm space-y-2 cursor-grab active:cursor-grabbing hover:border-primary/50 transition-colors',
         isDragging && 'opacity-50 ring-2 ring-primary',

@@ -10,6 +10,7 @@ import { Repository } from 'typeorm'
 import { TaskEntity } from './entities/task.entity'
 import type { CreateTaskDto } from './dto/create-task.dto'
 import type { UpdateTaskDto } from './dto/update-task.dto'
+import type { UpdateTaskStatusDto } from './dto/update-task-status.dto'
 import { ActivityService } from '../activity/activity.service'
 import { ProjectService } from '../project/project.service'
 import { MemberService } from '../member/member.service'
@@ -263,6 +264,17 @@ export class TaskService {
       if (state) status = this.stateToStatus(state)
     }
 
+    // `status` is writable here as well as on /move, so the transition has to be
+    // checked on this path too.
+    if (task.workflowId && (dto.status !== undefined || dto.workflowStateId !== undefined)) {
+      await this.assertTransitionAllowed(
+        workspaceId,
+        task.workflowId,
+        task.workflowStateId,
+        dto.workflowStateId ?? task.workflowStateId,
+      )
+    }
+
     const update = {
       ...(dto as object),
       ...(status !== undefined ? { status } : {}),
@@ -297,6 +309,33 @@ export class TaskService {
    * Move a task: change status (and optionally workflow state) and reorder
    * within the destination column via `position`.
    */
+  /**
+   * Central guard for workflow-bound status changes.
+   *
+   * Previously only `move()` called `validateTransition`, so `PATCH /tasks/:id/status`
+   * and `PATCH /tasks/:id` could set any status on a workflow-bound task without the
+   * transition being declared. Every write path now goes through here.
+   */
+  private async assertTransitionAllowed(
+    workspaceId: string,
+    workflowId: string | null | undefined,
+    fromStateId: string | null | undefined,
+    toStateId: string | null | undefined,
+  ): Promise<void> {
+    if (!workflowId) return
+    if (!toStateId || !fromStateId || toStateId === fromStateId) return
+
+    const valid = await this.workflowService.validateTransition(
+      workflowId,
+      fromStateId,
+      toStateId,
+      workspaceId,
+    )
+    if (!valid) {
+      throw new BadRequestException('Invalid workflow transition')
+    }
+  }
+
   async move(
     id: string,
     workspaceId: string,
@@ -309,21 +348,12 @@ export class TaskService {
 
     // Validate workflow transition when the task is bound to a workflow.
     const workflowId = task.workflowId
-    if (workflowId) {
-      const fromStateId = task.workflowStateId
-      const toStateId = data.workflowStateId
-      if (toStateId && fromStateId && toStateId !== fromStateId) {
-        const valid = await this.workflowService.validateTransition(
-          workflowId,
-          fromStateId,
-          toStateId,
-          workspaceId,
-        )
-        if (!valid) {
-          throw new BadRequestException('Invalid workflow transition')
-        }
-      }
-    }
+    await this.assertTransitionAllowed(
+      workspaceId,
+      workflowId,
+      task.workflowStateId,
+      data.workflowStateId,
+    )
 
     task.status = data.status
     task.updatedBy = userId
@@ -346,10 +376,35 @@ export class TaskService {
     return (await this.enrich([task]))[0]
   }
 
-  async updateStatus(id: string, workspaceId: string, userId: string, status: string): Promise<TaskWithRefs> {
+  async updateStatus(
+    id: string,
+    workspaceId: string,
+    userId: string,
+    dto: UpdateTaskStatusDto,
+  ): Promise<TaskWithRefs> {
     const task = await this.findOne(id, workspaceId)
     const oldStatus = task.status
-    task.status = status
+
+    // A workflow-bound task must move through a declared transition, otherwise this
+    // route is a way to reach any status without declaring the edge.
+    if (task.workflowId) {
+      if (!dto.workflowStateId) {
+        throw new BadRequestException(
+          'This task is bound to a workflow: workflowStateId is required to change its status',
+        )
+      }
+      if (task.workflowStateId) {
+        await this.assertTransitionAllowed(
+          workspaceId,
+          task.workflowId,
+          task.workflowStateId,
+          dto.workflowStateId,
+        )
+      }
+      task.workflowStateId = dto.workflowStateId
+    }
+
+    task.status = dto.status
     task.updatedBy = userId
     await this.taskRepo.save(task)
 
@@ -359,7 +414,7 @@ export class TaskService {
       entityType: 'task',
       entityId: task.id,
       event: 'task.status_changed',
-      payload: { from: oldStatus, to: status },
+      payload: { from: oldStatus, to: dto.status },
     })
 
     await this.projectService.recalculateProgress(task.projectId)

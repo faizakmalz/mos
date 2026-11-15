@@ -14,7 +14,7 @@ import { useMembers } from '@/hooks/use-members'
 import { useProject } from '@/hooks/use-projects'
 import type { Task } from '@/lib/api/tasks'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
+
 import { Avatar } from '@/components/ui/avatar'
 import { Select } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'

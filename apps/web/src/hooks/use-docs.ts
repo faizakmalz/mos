@@ -1,6 +1,6 @@
 'use client'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { docsApi, type Doc, type DocListParams } from '@/lib/api/docs'
+import { docsApi, type DocListParams } from '@/lib/api/docs'
 
 export const docKeys = {
   all: ['docs'] as const,

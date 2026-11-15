@@ -12,6 +12,7 @@ import {
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiHeader, ApiQuery } from '@nestjs/swagger'
 import { TimelineService } from './timeline.service'
 import { CreateTimelineEventDto } from './dto/create-timeline-event.dto'
+import { UpdateTimelineEventStatusDto } from './dto/update-timeline-event-status.dto'
 import { UpdateTimelineEventDto } from './dto/update-timeline-event.dto'
 import { CurrentUser } from '../../common/auth/decorators/current-user.decorator'
 import { WorkspaceId } from '../../common/auth/decorators/workspace.decorator'
@@ -114,9 +115,9 @@ export class TimelineController {
     @Param('id', ParseUUIDPipe) id: string,
     @WorkspaceId() workspaceId: string,
     @CurrentUser('sub') userId: string,
-    @Body('status') status: string,
+    @Body() dto: UpdateTimelineEventStatusDto,
   ) {
-    const event = await this.timelineService.updateStatus(id, workspaceId, userId, status)
+    const event = await this.timelineService.updateStatus(id, workspaceId, userId, dto.status)
     return successResponse(event, 'Status updated')
   }
 

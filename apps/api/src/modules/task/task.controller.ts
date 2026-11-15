@@ -16,6 +16,7 @@ import { TaskService } from './task.service'
 import { CreateTaskDto } from './dto/create-task.dto'
 import { UpdateTaskDto } from './dto/update-task.dto'
 import { MoveTaskDto } from './dto/move-task.dto'
+import { UpdateTaskStatusDto } from './dto/update-task-status.dto'
 import { CurrentUser } from '../../common/auth/decorators/current-user.decorator'
 import { WorkspaceId } from '../../common/auth/decorators/workspace.decorator'
 import { RequirePermissions } from '../../common/auth/decorators/permissions.decorator'
@@ -125,9 +126,9 @@ export class TaskController {
     @Param('id', ParseUUIDPipe) id: string,
     @WorkspaceId() workspaceId: string,
     @CurrentUser('sub') userId: string,
-    @Body('status') status: string,
+    @Body() dto: UpdateTaskStatusDto,
   ) {
-    const task = await this.taskService.updateStatus(id, workspaceId, userId, status)
+    const task = await this.taskService.updateStatus(id, workspaceId, userId, dto)
     return successResponse(task, 'Status updated')
   }
 

@@ -173,7 +173,6 @@ interface KanbanColumnProps {
 
 function KanbanColumn({ column, projectId, tasks, onOpenTask }: KanbanColumnProps) {
   const [adding, setAdding] = useState(false)
-  const create = useCreateTask(projectId)
 
   return (
     <div
@@ -186,8 +185,8 @@ function KanbanColumn({ column, projectId, tasks, onOpenTask }: KanbanColumnProp
       </div>
       <SortableContext items={tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
         <div className="flex-1 space-y-2">
-          {tasks.map((t, i) => (
-            <TaskCard key={t.id} task={t} index={i} onClick={() => onOpenTask(t.id)} />
+          {tasks.map((t) => (
+            <TaskCard key={t.id} task={t} onClick={() => onOpenTask(t.id)} />
           ))}
         </div>
       </SortableContext>

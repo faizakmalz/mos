@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Patch,
+  Delete,
   Param,
   Body,
   Query,
@@ -10,10 +11,19 @@ import {
   Req,
 } from '@nestjs/common'
 import type { Request } from 'express'
-import { ApiTags, ApiOperation, ApiBearerAuth, ApiHeader, ApiQuery } from '@nestjs/swagger'
+import {
+  ApiTags,
+  ApiOperation,
+  ApiBearerAuth,
+  ApiHeader,
+  ApiQuery,
+  ApiCreatedResponse,
+} from '@nestjs/swagger'
 import { WorkflowService } from './workflow.service'
 import { CreateWorkflowDto } from './dto/create-workflow.dto'
 import { UpdateWorkflowDto } from './dto/update-workflow.dto'
+import { CreateWorkflowStateDto } from './dto/create-workflow-state.dto'
+import { CreateWorkflowTransitionDto } from './dto/create-workflow-transition.dto'
 import { CurrentUser } from '../../common/auth/decorators/current-user.decorator'
 import { WorkspaceId } from '../../common/auth/decorators/workspace.decorator'
 import { RequirePermissions } from '../../common/auth/decorators/permissions.decorator'
@@ -80,6 +90,69 @@ export class WorkflowController {
     assertBooleanFields(req.body, ['isDefault'])
     const workflow = await this.workflowService.update(id, workspaceId, userId, dto)
     return successResponse(workflow, 'Workflow updated')
+  }
+
+  @Post(':id/states')
+  @RequirePermissions(PERMISSIONS.workflow.update)
+  @ApiOperation({ summary: 'Add a state to a workflow' })
+  @ApiCreatedResponse({ description: 'State created' })
+  async addState(
+    @Param('id', ParseUUIDPipe) id: string,
+    @WorkspaceId() workspaceId: string,
+    @CurrentUser('sub') userId: string,
+    @Body() dto: CreateWorkflowStateDto,
+    @Req() req: Request,
+  ) {
+    // See WorkflowController.create: implicit conversion runs before @IsBoolean.
+    assertBooleanFields(req.body, ['isInitial', 'isFinal'])
+    const state = await this.workflowService.addState(id, workspaceId, userId, dto)
+    return successResponse(state, 'Workflow state added')
+  }
+
+  @Post(':id/transitions')
+  @RequirePermissions(PERMISSIONS.workflow.update)
+  @ApiOperation({ summary: 'Add a transition between two workflow states' })
+  @ApiCreatedResponse({ description: 'Transition created' })
+  async addTransition(
+    @Param('id', ParseUUIDPipe) id: string,
+    @WorkspaceId() workspaceId: string,
+    @CurrentUser('sub') userId: string,
+    @Body() dto: CreateWorkflowTransitionDto,
+  ) {
+    const transition = await this.workflowService.addTransition(id, workspaceId, userId, dto)
+    return successResponse(transition, 'Workflow transition added')
+  }
+
+  @Delete(':id/states/:stateId')
+  @RequirePermissions(PERMISSIONS.workflow.update)
+  @ApiOperation({
+    summary: 'Remove a workflow state',
+    description:
+      'Also removes every transition that referenced the state, so no dangling transition is left behind.',
+  })
+  async removeState(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('stateId', ParseUUIDPipe) stateId: string,
+    @WorkspaceId() workspaceId: string,
+    @CurrentUser('sub') userId: string,
+  ) {
+    await this.workflowService.removeState(id, stateId, workspaceId, userId)
+    return successResponse({ id: stateId }, 'Workflow state removed')
+  }
+
+  @Delete(':id')
+  @RequirePermissions(PERMISSIONS.workflow.delete)
+  @ApiOperation({
+    summary: 'Delete a workflow',
+    description: 'Soft-deletes the workflow together with its states and transitions.',
+  })
+  async remove(
+    @Param('id', ParseUUIDPipe) id: string,
+    @WorkspaceId() workspaceId: string,
+    @CurrentUser('sub') userId: string,
+  ) {
+    await this.workflowService.remove(id, workspaceId, userId)
+    return successResponse({ id }, 'Workflow deleted')
   }
 
   @Get(':id/default')

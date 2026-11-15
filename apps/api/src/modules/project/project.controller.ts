@@ -13,6 +13,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth, ApiHeader, ApiQuery } from '@nest
 import { ProjectService } from './project.service'
 import { CreateProjectDto } from './dto/create-project.dto'
 import { UpdateProjectDto } from './dto/update-project.dto'
+import { UpdateProjectStatusDto } from './dto/update-project-status.dto'
 import { AddProjectMemberDto } from './dto/add-project-member.dto'
 import { CurrentUser } from '../../common/auth/decorators/current-user.decorator'
 import { WorkspaceId } from '../../common/auth/decorators/workspace.decorator'
@@ -86,9 +87,9 @@ export class ProjectController {
     @Param('id', ParseUUIDPipe) id: string,
     @WorkspaceId() workspaceId: string,
     @CurrentUser('sub') userId: string,
-    @Body('status') status: string,
+    @Body() dto: UpdateProjectStatusDto,
   ) {
-    const project = await this.projectService.updateStatus(id, workspaceId, userId, status)
+    const project = await this.projectService.updateStatus(id, workspaceId, userId, dto)
     return successResponse(project, 'Status updated')
   }
 

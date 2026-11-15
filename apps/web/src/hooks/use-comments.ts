@@ -1,6 +1,6 @@
 'use client'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { commentsApi, type Comment } from '@/lib/api/comments'
+import { commentsApi } from '@/lib/api/comments'
 
 export const commentKeys = {
   byTask: (taskId: string) => ['comments', taskId] as const,

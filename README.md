@@ -191,15 +191,33 @@ End-to-end suites need the API and a **production build** of the web app running
 Copy `.env.test.example` to `.env.test` and fill it in first.
 
 ```bash
-npm run test:e2e:api           # 83 assertions
+npm run test:e2e:api           # 98 assertions
 npm run test:e2e:permissions   # 11
-npm run test:e2e:security      # 17 — cross-tenant isolation
-npm run test:e2e:ui            # 54 — Playwright, run against `next start`
+npm run test:e2e:security      # 21 — cross-tenant isolation
+npm run test:e2e:ui            # Playwright, run against `next start`
 ```
 
-> Run the UI suite against `npm run build && npm run start` in `apps/web`, not
-> `next dev`: the dev server grows past 1.9 GB and compiles routes on demand,
+### Creating the test fixture automatically
+
+The suites expect two users in a shared workspace, a project, and a second
+workspace that only one of them belongs to. `npm run e2e:seed` creates all of it
+against a running API and writes a ready-to-use env file, so a clean database
+needs no manual setup:
+
+```bash
+npm run e2e:seed .env.test          # writes credentials + generated ids
+npm run test:e2e:api
+```
+
+Point the suites at a different file with `TEST_ENV_FILE=path/to/env npm run test:e2e:api`.
+Individual values in the real environment take precedence over the file.
+
+> Run the UI suite against a production build, not `next dev`: the dev server
+> grows past 1.9 GB and compiles routes on demand,
 > which makes Playwright navigations time out unpredictably.
+>
+> It uses Playwright's bundled Chromium. Set `E2E_BROWSER_CHANNEL=msedge` to use
+> Edge instead.
 
 ---
 

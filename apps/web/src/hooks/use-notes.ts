@@ -1,6 +1,6 @@
 'use client'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { notesApi, type Note, type NoteListParams } from '@/lib/api/notes'
+import { notesApi, type NoteListParams } from '@/lib/api/notes'
 
 export const noteKeys = {
   all: ['notes'] as const,
@@ -27,7 +27,7 @@ export function useCreateNote() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (data: Parameters<typeof notesApi.create>[0]) => notesApi.create(data).then((r) => r.data.data),
-    onSuccess: (res) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: noteKeys.all })
     },
   })
@@ -37,13 +37,13 @@ export function useCreatePersonalNote() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (data: Parameters<typeof notesApi.createPersonal>[0]) => notesApi.createPersonal(data).then((r) => r.data.data),
-    onSuccess: (res) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: noteKeys.all })
     },
   })
 }
 
-export function useUpdateNote(id: string, params?: NoteListParams) {
+export function useUpdateNote(id: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (data: Parameters<typeof notesApi.update>[1]) => notesApi.update(id, data).then((r) => r.data.data),

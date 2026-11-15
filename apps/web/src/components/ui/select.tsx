@@ -17,7 +17,8 @@ export interface SelectProps extends Omit<React.SelectHTMLAttributes<HTMLSelectE
 
 const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
   ({ className, options, error, id, onValueChange, placeholder, children, ...props }, ref) => {
-    const selectId = id ?? React.useId()
+    const generatedId = React.useId()
+    const selectId = id ?? generatedId
     const errorId = error ? `${selectId}-error` : undefined
 
     return (

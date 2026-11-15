@@ -21,6 +21,7 @@ import { TaskModule } from './modules/task/task.module'
 import { GoalModule } from './modules/goal/goal.module'
 import { WorkflowModule } from './modules/workflow/workflow.module'
 import { ActivityModule } from './modules/activity/activity.module'
+import { AnalyticsModule } from './modules/analytics/analytics.module'
 import { DashboardModule } from './modules/dashboard/dashboard.module'
 import { TimelineModule } from './modules/timeline/timeline.module'
 import { AiModule } from './modules/ai/ai.module'
@@ -61,6 +62,7 @@ import jwtConfig from './config/jwt.config'
     WorkflowModule,
     ActivityModule,
     DashboardModule,
+    AnalyticsModule,
     TimelineModule,
     AiModule,
     CommentModule,

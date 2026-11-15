@@ -61,6 +61,7 @@ export function Sheet({
           className={cn(
             'ml-auto flex h-full w-full flex-col overflow-hidden',
             widthClasses[size],
+            className,
           )}
         >
           <div className="flex items-start justify-between gap-4 border-b p-4">

@@ -15,6 +15,8 @@ export function contentDisposition(fileName: string, disposition = 'attachment')
   const raw = (fileName ?? '').toString()
 
   // Strip CR/LF and every other control character before it reaches the header.
+  // Matching control characters is the mitigation itself, not an accident.
+  // eslint-disable-next-line no-control-regex
   const withoutControls = raw.replace(/[\u0000-\u001f\u007f]/g, '')
 
   // ASCII fallback: quotes and backslashes would terminate the quoted-string, and

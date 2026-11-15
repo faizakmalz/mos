@@ -1,7 +1,8 @@
 /**
  * Playwright E2E tests for Notes & Docs frontend flows.
  * Requires .env.test (see .env.test.example).
- * Run: node scripts/e2e-ui-tests.js   (from apps/web so playwright resolves; uses msedge channel)
+ * Run: node scripts/e2e-ui-tests.js   (from apps/web so playwright resolves;
+ *   defaults to Playwright's bundled Chromium, override with E2E_BROWSER_CHANNEL=msedge)
  */
 const path = require('path')
 const fs = require('fs')
@@ -88,7 +89,11 @@ async function main() {
   await apiDelete(token, 'docs', seedXlsx.id)
 
   const { chromium } = require('playwright')
-  const browser = await chromium.launch({ channel: 'msedge', headless: true })
+  // The channel is overridable because the previous hard-coded `msedge` only exists
+  // on machines with Edge installed, which made the suite unrunnable on Linux and
+  // in CI. Empty E2E_BROWSER_CHANNEL uses Playwright's bundled Chromium.
+  const channel = process.env.E2E_BROWSER_CHANNEL || undefined
+  const browser = await chromium.launch({ channel, headless: true })
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
   const page = await ctx.newPage()
   // Generous default: against `next dev` each route compiles on demand and the

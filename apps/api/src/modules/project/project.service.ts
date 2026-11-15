@@ -12,6 +12,7 @@ import { ProjectEntity } from './entities/project.entity'
 import { ProjectMemberEntity } from './entities/project-member.entity'
 import type { CreateProjectDto } from './dto/create-project.dto'
 import type { UpdateProjectDto } from './dto/update-project.dto'
+import type { UpdateProjectStatusDto } from './dto/update-project-status.dto'
 import type { AddProjectMemberDto } from './dto/add-project-member.dto'
 import { ActivityService } from '../activity/activity.service'
 import { MemberService } from '../member/member.service'
@@ -124,10 +125,16 @@ export class ProjectService {
     return project
   }
 
-  async updateStatus(id: string, workspaceId: string, userId: string, status: string): Promise<ProjectEntity> {
+  async updateStatus(id: string, workspaceId: string, userId: string, dto: UpdateProjectStatusDto): Promise<ProjectEntity> {
     const project = await this.findOne(id, workspaceId)
     const oldStatus = project.status
-    project.status = status
+
+    // NOTE: workflow transition validation is NOT applied here.
+    // `ProjectEntity` has `workflow_id` but no `workflow_state_id`, so there is no
+    // recorded "from" state to validate a transition against. Closing this needs a
+    // migration adding `workflow_state_id`; until then the status enum is the only
+    // guard, enforced by `UpdateProjectStatusDto`.
+    project.status = dto.status
     project.updatedBy = userId
     await this.projectRepo.save(project)
 
@@ -137,14 +144,14 @@ export class ProjectService {
       entityType: 'project',
       entityId: project.id,
       event: 'project.status_changed',
-      payload: { from: oldStatus, to: status },
+      payload: { from: oldStatus, to: dto.status },
     })
 
     return project
   }
 
   async archive(id: string, workspaceId: string, userId: string): Promise<ProjectEntity> {
-    return this.updateStatus(id, workspaceId, userId, 'archived')
+    return this.updateStatus(id, workspaceId, userId, { status: 'archived' })
   }
 
   async delete(id: string, workspaceId: string, userId: string): Promise<void> {

@@ -20,6 +20,7 @@
     "test:e2e:permissions": "node scripts/e2e-permissions-tests.cjs",
     "test:e2e:security": "node scripts/e2e-security-tests.cjs",
     "test:e2e:ui": "node scripts/e2e-ui-tests.js",
+    "e2e:seed": "node scripts/seed-e2e-fixture.cjs",
     "roles:sync": "tsx scripts/sync-role-permissions.cjs",
     "format": "prettier --write \"**/*.{ts,tsx,json,md}\""
   },

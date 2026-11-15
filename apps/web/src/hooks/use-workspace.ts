@@ -44,7 +44,7 @@ export function useWorkspaceMembers(id: string) {
 
 export function useCreateWorkspace() {
   const queryClient = useQueryClient()
-  const { setCurrentWorkspace, setWorkspaces } = useWorkspaceStore()
+  const { setCurrentWorkspace } = useWorkspaceStore()
   const router = useRouter()
 
   return useMutation({

@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
 import { ScheduleCalendar } from '@/components/schedule/schedule-calendar'
+import { RiskPanel } from '@/components/analytics/risk-panel'
 import { formatDate } from '@/lib/utils'
 
 function MetricCard({
@@ -169,6 +170,9 @@ export default function DashboardPage() {
           </div>
         )}
       </div>
+
+      {/* Operational risk — the "what needs attention" answer, above the fold */}
+      <RiskPanel />
 
       {/* My metrics */}
       {myMetrics && (

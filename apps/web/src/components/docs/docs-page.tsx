@@ -33,8 +33,12 @@ export function DocsPage({
       ? { scope: 'project' as const, projectId, archived: showArchived }
       : { scope, archived: showArchived }
   const { data: docs, isLoading, isError, error, refetch } = useDocs(params)
-  const create = scope === 'personal' ? useCreatePersonalDoc() : useCreateDoc()
-  const upload = scope === 'personal' ? useUploadPersonalDoc() : useUploadDoc()
+  const createWorkspaceDoc = useCreateDoc()
+  const createPersonalDoc = useCreatePersonalDoc()
+  const uploadWorkspaceDoc = useUploadDoc()
+  const uploadPersonalDoc = useUploadPersonalDoc()
+  const create = scope === 'personal' ? createPersonalDoc : createWorkspaceDoc
+  const upload = scope === 'personal' ? uploadPersonalDoc : uploadWorkspaceDoc
   const [openId, setOpenId] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [createType, setCreateType] = useState<DocType>('docx')

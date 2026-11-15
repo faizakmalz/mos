@@ -1,6 +1,6 @@
 'use client'
 import { useState } from 'react'
-import { Target, Plus, Pencil, CheckCircle2, XCircle } from 'lucide-react'
+import { Target, Plus } from 'lucide-react'
 import { useGoals, useCreateGoal, useUpdateGoal, useUpdateGoalProgress, useCompleteGoal, useCancelGoal } from '@/hooks/use-goals'
 import { useTeams, useMembers, useOrganizationTree } from '@/hooks/use-members'
 import { useProjects } from '@/hooks/use-projects'

@@ -56,7 +56,7 @@ export function useCreateTask(projectId: string) {
       dueDate?: string
       parentTaskId?: string
     }) => tasksApi.create({ projectId, ...data }).then((r) => r.data.data),
-    onSuccess: (created) => {
+    onSuccess: () => {
       queryClient.setQueryData<Task[]>(taskKeys.byProject(projectId), (old) => old ?? [])
       queryClient.invalidateQueries({ queryKey: taskKeys.byProject(projectId) })
     },
