@@ -157,6 +157,74 @@ function RoleMembers({ roleId }: { roleId: string }) {
   )
 }
 
+const ROLE_PRESETS: Array<{
+  id: string
+  label: string
+  name: string
+  description: string
+  permissions: string[]
+}> = [
+  {
+    id: 'pm-lead',
+    label: 'PM / Team Lead',
+    name: 'PM / Team Lead',
+    description: 'Kelola proyek, jadwal, alur review, dokumen, dan target tim tanpa pengaturan billing.',
+    permissions: ALL_PERMISSIONS.filter(
+      (p) => !p.startsWith('workspace.') && !p.startsWith('role.') && !p.endsWith('.remove'),
+    ),
+  },
+  {
+    id: 'finance-qs',
+    label: 'Finance / QS',
+    name: 'Finance / QS',
+    description: 'Kelola nilai kontrak RAB, termin penagihan, spreadsheet keuangan, dan pantau progres proyek.',
+    permissions: ALL_PERMISSIONS.filter(
+      (p) =>
+        p === 'workspace.read' ||
+        p === 'member.read' ||
+        p === 'role.read' ||
+        p === 'team.read' ||
+        p === 'project.read' ||
+        p === 'project.update' ||
+        p === 'task.read' ||
+        p === 'goal.read' ||
+        p === 'dashboard.read' ||
+        p === 'dashboard.metrics' ||
+        p === 'activity.read' ||
+        p === 'portal.read' ||
+        p.startsWith('docs.') ||
+        p.startsWith('note.'),
+    ),
+  },
+  {
+    id: 'executor',
+    label: 'Eksekutor (Drafter / Designer / Dev)',
+    name: 'Eksekutor',
+    description: 'Kerjakan tugas, checklist, dokumen gambar/spec, catatan proyek, dan ajukan ke Review.',
+    permissions: ALL_PERMISSIONS.filter(
+      (p) =>
+        p === 'workspace.read' ||
+        p === 'project.read' ||
+        p === 'team.read' ||
+        p === 'member.read' ||
+        p === 'workflow.read' ||
+        p === 'timeline.read' ||
+        p === 'dashboard.read' ||
+        p === 'goal.read' ||
+        p === 'task.read' ||
+        p === 'task.create' ||
+        p === 'task.update' ||
+        p === 'task.move' ||
+        p === 'task.status_change' ||
+        p.startsWith('comment.') ||
+        p.startsWith('note.') ||
+        p === 'docs.create' ||
+        p === 'docs.read' ||
+        p === 'docs.update',
+    ),
+  },
+]
+
 function RoleDialog({ open, role, onClose, isPending, onSubmit }: {
   open: boolean
   role?: Role
@@ -167,6 +235,14 @@ function RoleDialog({ open, role, onClose, isPending, onSubmit }: {
   const [name, setName] = useState(role?.name ?? '')
   const [description, setDescription] = useState(role?.description ?? '')
   const [permissions, setPermissions] = useState<string[]>(role?.permissions ?? [])
+
+  const applyPreset = (presetId: string) => {
+    const found = ROLE_PRESETS.find((p) => p.id === presetId)
+    if (!found) return
+    setName(found.name)
+    setDescription(found.description)
+    setPermissions(found.permissions)
+  }
 
   const toggle = (p: string) => {
     setPermissions((prev) => prev.includes(p) ? prev.filter((x) => x !== p) : [...prev, p])
@@ -180,6 +256,23 @@ function RoleDialog({ open, role, onClose, isPending, onSubmit }: {
   return (
     <Dialog open={open} onClose={onClose} title={role ? 'Edit Role' : 'New Role'} size="lg">
       <div className="space-y-4">
+        {!role && (
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-muted-foreground">Template Role</p>
+            <div className="flex flex-wrap gap-1.5">
+              {ROLE_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => applyPreset(preset.id)}
+                  className="rounded-md border bg-muted/40 px-2.5 py-1 text-xs font-medium hover:border-primary hover:bg-primary/5 transition-colors"
+                >
+                  + {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <FormField label="Role name" required>
             <Input value={name} onChange={(e) => setName(e.target.value)} disabled={role?.isSystem} />

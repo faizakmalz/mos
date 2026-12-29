@@ -111,6 +111,17 @@ export class WorkspaceController {
     return successResponse(members)
   }
 
+  @Get(':id/usage')
+  @ApiOperation({ summary: 'Get workspace plan limits and current usage' })
+  async getUsage(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('sub') userId: string,
+  ) {
+    await this.assertMember(id, userId)
+    const usage = await this.workspaceService.getUsage(id)
+    return successResponse(usage)
+  }
+
   private async assertMember(workspaceId: string, userId: string) {
     const isMember = await this.workspaceService.isMember(workspaceId, userId)
     if (!isMember) {

@@ -13,6 +13,7 @@ import { MemberEntity } from './entities/member.entity'
 import { RoleEntity } from './entities/role.entity'
 import { MemberRoleEntity } from './entities/member-role.entity'
 import { InvitationEntity } from './entities/invitation.entity'
+import { WorkspaceMemberEntity } from '../workspace/entities/workspace-member.entity'
 import type { InviteMemberDto } from './dto/invite-member.dto'
 import type { UpdateMemberDto } from './dto/update-member.dto'
 import type { CreateRoleDto } from './dto/create-role.dto'
@@ -36,6 +37,8 @@ export class MemberService {
     private readonly memberRoleRepo: Repository<MemberRoleEntity>,
     @InjectRepository(InvitationEntity)
     private readonly invitationRepo: Repository<InvitationEntity>,
+    @InjectRepository(WorkspaceMemberEntity)
+    private readonly workspaceMemberRepo: Repository<WorkspaceMemberEntity>,
     @Inject(forwardRef(() => ActivityService))
     private readonly activityService: ActivityService,
     private readonly mailService: MailService,
@@ -166,29 +169,55 @@ export class MemberService {
     if (invitation.acceptedAt) throw new BadRequestException('Invitation already accepted')
     if (new Date() > invitation.expiresAt) throw new BadRequestException('Invitation expired')
 
-    const member = this.memberRepo.create({
-      workspaceId: invitation.workspaceId,
-      profileId: userId,
-      status: 'active',
-      createdBy: invitation.invitedById,
+    const existingMember = await this.memberRepo.findOne({
+      where: { workspaceId: invitation.workspaceId, profileId: userId, status: 'active' },
     })
-    const savedMember = await this.memberRepo.save(member)
 
-    // Assign role: either the invited roleId, or default to 'Member' role
-    let roleId = invitation.roleId
-    if (!roleId) {
-      const defaultRole = await this.roleRepo.findOne({
-        where: { workspaceId: invitation.workspaceId, name: 'Member' },
-      })
-      if (defaultRole) roleId = defaultRole.id
-    }
-    if (roleId) {
-      const memberRole = this.memberRoleRepo.create({
+    let savedMember: MemberEntity
+    if (existingMember) {
+      savedMember = existingMember
+    } else {
+      const member = this.memberRepo.create({
         workspaceId: invitation.workspaceId,
-        memberId: savedMember.id,
-        roleId,
+        profileId: userId,
+        status: 'active',
+        createdBy: invitation.invitedById,
       })
-      await this.memberRoleRepo.save(memberRole)
+      savedMember = await this.memberRepo.save(member)
+
+      // Assign role: either the invited roleId, or default to 'Member' role
+      const assignedRole = invitation.roleId
+        ? await this.roleRepo.findOne({
+            where: { id: invitation.roleId, workspaceId: invitation.workspaceId },
+          })
+        : await this.roleRepo.findOne({
+            where: { workspaceId: invitation.workspaceId, name: 'Member' },
+          })
+
+      if (assignedRole) {
+        const memberRole = this.memberRoleRepo.create({
+          workspaceId: invitation.workspaceId,
+          memberId: savedMember.id,
+          roleId: assignedRole.id,
+        })
+        await this.memberRoleRepo.save(memberRole)
+      }
+
+      // Keep workspace_members in sync so WorkspaceService.findAll/isMember sees invited users
+      const existingWsMember = await this.workspaceMemberRepo.findOne({
+        where: { workspaceId: invitation.workspaceId, userId },
+      })
+      if (!existingWsMember) {
+        const wsRole = assignedRole?.name?.toLowerCase() === 'admin' ? 'admin' : 'member'
+        await this.workspaceMemberRepo.save(
+          this.workspaceMemberRepo.create({
+            workspaceId: invitation.workspaceId,
+            userId,
+            status: 'active',
+            role: wsRole,
+          }),
+        )
+      }
     }
 
     invitation.acceptedAt = new Date()
@@ -205,10 +234,171 @@ export class MemberService {
     return savedMember
   }
 
+  async getMyPendingInvitations(userId: string) {
+    const userRows = (await this.memberRepo.query(
+      `SELECT email FROM users WHERE id = $1 LIMIT 1`,
+      [userId],
+    )) as Array<{ email?: string }>
+    const email = userRows[0]?.email
+    if (!email) return []
+
+    const rows = (await this.invitationRepo.query(
+      `SELECT
+         i.id,
+         i.token,
+         i.email,
+         i.workspace_id AS "workspaceId",
+         w.name AS "workspaceName",
+         w.slug AS "workspaceSlug",
+         i.role_id AS "roleId",
+         r.name AS "roleName",
+         i.expires_at AS "expiresAt",
+         i.created_at AS "createdAt"
+       FROM invitations i
+       INNER JOIN workspaces w ON w.id = i.workspace_id AND w.deleted_at IS NULL
+       LEFT JOIN roles r ON r.id = i.role_id AND r.deleted_at IS NULL
+       WHERE LOWER(i.email) = LOWER($1)
+         AND i.accepted_at IS NULL
+         AND i.expires_at > NOW()
+         AND i.deleted_at IS NULL
+       ORDER BY i.created_at DESC`,
+      [email],
+    )) as Array<Record<string, unknown>>
+
+    return rows
+  }
+
+  async getWorkspaceInvitations(workspaceId: string) {
+    const rows = (await this.invitationRepo.query(
+      `SELECT
+         i.id,
+         i.token,
+         i.email,
+         i.role_id AS "roleId",
+         r.name AS "roleName",
+         i.expires_at AS "expiresAt",
+         i.created_at AS "createdAt"
+       FROM invitations i
+       LEFT JOIN roles r ON r.id = i.role_id AND r.deleted_at IS NULL
+       WHERE i.workspace_id = $1
+         AND i.accepted_at IS NULL
+         AND i.expires_at > NOW()
+         AND i.deleted_at IS NULL
+       ORDER BY i.created_at DESC`,
+      [workspaceId],
+    )) as Array<{
+      id: string
+      token: string
+      email: string
+      roleId: string | null
+      roleName: string | null
+      expiresAt: Date
+      createdAt: Date
+    }>
+
+    const appUrl = process.env.APP_URL ?? 'http://localhost:3000'
+    return rows.map((row) => ({
+      ...row,
+      inviteLink: `${appUrl}/invite/${row.token}`,
+    }))
+  }
+
   // ─── Members ───────────────────────────────────────────────────────────────
 
-  async getMembers(workspaceId: string): Promise<MemberEntity[]> {
-    return this.memberRepo.find({ where: { workspaceId } })
+  async getMembers(workspaceId: string): Promise<Array<MemberEntity & Record<string, unknown>>> {
+    const members = await this.memberRepo.find({ where: { workspaceId } })
+    if (!members.length) return []
+
+    const memberIds = members.map((m) => m.id)
+    const profileIds = Array.from(new Set(members.map((m) => m.profileId)))
+
+    const [profileRows, roleRows, teamRows] = await Promise.all([
+      this.memberRepo.query(
+        `SELECT u.id AS user_id,
+                u.email AS email,
+                p.name AS name,
+                p.avatar_url AS avatar_url
+         FROM users u
+         LEFT JOIN profiles p ON p.user_id = u.id
+         WHERE u.id = ANY($1)`,
+        [profileIds],
+      ),
+      this.memberRepo.query(
+        `SELECT mr.member_id, r.id AS role_id, r.name AS role_name, r.is_system AS is_system
+         FROM member_roles mr
+         INNER JOIN roles r ON r.id = mr.role_id AND r.deleted_at IS NULL
+         WHERE mr.member_id = ANY($1)
+           AND mr.workspace_id = $2
+           AND mr.deleted_at IS NULL`,
+        [memberIds, workspaceId],
+      ),
+      this.memberRepo.query(
+        `SELECT tm.member_id, t.id AS team_id, t.name AS team_name
+         FROM team_members tm
+         INNER JOIN teams t ON t.id = tm.team_id AND t.deleted_at IS NULL AND t.status = 'active'
+         WHERE tm.member_id = ANY($1)
+           AND tm.workspace_id = $2
+           AND tm.deleted_at IS NULL`,
+        [memberIds, workspaceId],
+      ),
+    ])
+
+    const profileMap = new Map<
+      string,
+      { name: string; email: string; avatarUrl: string | null }
+    >()
+    for (const r of profileRows as Array<{
+      user_id: string
+      email?: string | null
+      name?: string | null
+      avatar_url?: string | null
+    }>) {
+      profileMap.set(r.user_id, {
+        name: r.name ?? r.email ?? 'Member',
+        email: r.email ?? '',
+        avatarUrl: r.avatar_url ?? null,
+      })
+    }
+
+    const rolesByMember = new Map<string, Array<{ id: string; name: string; isSystem: boolean }>>()
+    for (const r of roleRows as Array<{
+      member_id: string
+      role_id: string
+      role_name: string
+      is_system: boolean
+    }>) {
+      const list = rolesByMember.get(r.member_id) ?? []
+      list.push({ id: r.role_id, name: r.role_name, isSystem: Boolean(r.is_system) })
+      rolesByMember.set(r.member_id, list)
+    }
+
+    const teamsByMember = new Map<string, Array<{ id: string; name: string }>>()
+    for (const r of teamRows as Array<{
+      member_id: string
+      team_id: string
+      team_name: string
+    }>) {
+      const list = teamsByMember.get(r.member_id) ?? []
+      list.push({ id: r.team_id, name: r.team_name })
+      teamsByMember.set(r.member_id, list)
+    }
+
+    return members.map((m) => {
+      const assignedRoles = rolesByMember.get(m.id) ?? []
+      const assignedTeams = teamsByMember.get(m.id) ?? []
+      return {
+        ...m,
+        profile: profileMap.get(m.profileId) ?? {
+          name: 'Member',
+          email: '',
+          avatarUrl: null,
+        },
+        roleIds: assignedRoles.map((r) => r.id),
+        roles: assignedRoles,
+        teamIds: assignedTeams.map((t) => t.id),
+        teams: assignedTeams,
+      }
+    })
   }
 
   async getMember(id: string, workspaceId: string): Promise<MemberEntity> {
@@ -346,7 +536,7 @@ export class MemberService {
   }
 
   async assignRole(memberId: string, roleId: string, workspaceId: string, userId: string): Promise<MemberRoleEntity> {
-    await this.getMember(memberId, workspaceId)
+    const member = await this.getMember(memberId, workspaceId)
 
     // Validate role exists in this workspace
     const role = await this.roleRepo.findOne({ where: { id: roleId, workspaceId } })
@@ -357,6 +547,7 @@ export class MemberService {
 
     const memberRole = this.memberRoleRepo.create({ workspaceId, memberId, roleId })
     await this.memberRoleRepo.save(memberRole)
+    await this.syncWorkspaceMemberAdminFlag(member.profileId, memberId, workspaceId)
 
     await this.activityService.log({
       workspaceId,
@@ -528,8 +719,45 @@ export class MemberService {
     return this.roleRepo.findBy({ id: In(roleIds), workspaceId })
   }
 
+  async getMembersByRoleId(roleId: string, workspaceId: string): Promise<string[]> {
+    const rows = await this.memberRoleRepo.query(
+      `SELECT mr.member_id
+       FROM member_roles mr
+       INNER JOIN members m ON m.id = mr.member_id
+       WHERE mr.role_id = $1
+         AND mr.workspace_id = $2
+         AND mr.deleted_at IS NULL
+         AND m.deleted_at IS NULL
+         AND m.status = 'active'`,
+      [roleId, workspaceId],
+    )
+    return (rows as Array<{ member_id: string }>).map((r) => r.member_id)
+  }
+
+  private async syncWorkspaceMemberAdminFlag(
+    profileId: string,
+    memberId: string,
+    workspaceId: string,
+  ): Promise<void> {
+    const wsMember = await this.workspaceMemberRepo.findOne({
+      where: { workspaceId, userId: profileId },
+    })
+    if (!wsMember || wsMember.role === 'owner') return
+    const roles = await this.getMemberRoles(memberId, workspaceId)
+    const isAdmin = roles.some(
+      (r) =>
+        r.name.toLowerCase() === 'admin' ||
+        (Array.isArray(r.permissions) && r.permissions.includes('workspace.settings')),
+    )
+    const nextRole = isAdmin ? 'admin' : 'member'
+    if (wsMember.role !== nextRole) {
+      wsMember.role = nextRole
+      await this.workspaceMemberRepo.save(wsMember)
+    }
+  }
+
   async unassignRole(memberId: string, roleId: string, workspaceId: string, userId: string): Promise<void> {
-    await this.getMember(memberId, workspaceId)
+    const member = await this.getMember(memberId, workspaceId)
 
     const assignment = await this.memberRoleRepo.findOne({
       where: { memberId, roleId, workspaceId },
@@ -537,6 +765,7 @@ export class MemberService {
     if (!assignment) throw new NotFoundException('Role assignment not found')
 
     await this.memberRoleRepo.remove(assignment)
+    await this.syncWorkspaceMemberAdminFlag(member.profileId, memberId, workspaceId)
 
     await this.activityService.log({
       workspaceId,

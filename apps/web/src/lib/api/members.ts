@@ -9,11 +9,20 @@ export interface Member {
   status: string
   teamIds?: string[]
   roleIds?: string[]
+  roles?: Array<{ id: string; name: string; isSystem: boolean }>
+  teams?: Array<{ id: string; name: string }>
   profile?: {
     name: string
     avatarUrl: string | null
     email: string
   }
+}
+
+export interface MyMemberContext {
+  memberId: string | null
+  status: string
+  permissions: string[]
+  roles: Array<{ id: string; name: string; isSystem: boolean }>
 }
 
 export interface Role {
@@ -31,6 +40,7 @@ export interface Team {
   name: string
   code: string | null
   organizationId: string | null
+  parentId: string | null
   leadMemberId: string | null
   description: string | null
   status: string
@@ -72,11 +82,40 @@ export interface MemberDetail extends Member {
   }>
 }
 
+export interface PendingInvitation {
+  id: string
+  token: string
+  email: string
+  workspaceId: string
+  workspaceName: string
+  workspaceSlug: string
+  roleId: string | null
+  roleName: string | null
+  expiresAt: string
+  createdAt: string
+}
+
+export interface WorkspaceInvitation {
+  id: string
+  token: string
+  email: string
+  roleId: string | null
+  roleName: string | null
+  inviteLink: string
+  expiresAt: string
+  createdAt: string
+}
+
 export const membersApi = {
+  me: () => apiClient.get<ApiSuccessResponse<MyMemberContext>>('/members/me'),
   list: () => apiClient.get<ApiSuccessResponse<Member[]>>('/members'),
   get: (id: string) => apiClient.get<ApiSuccessResponse<Member>>(`/members/${id}`),
   invite: (data: { email: string; roleId?: string }) =>
     apiClient.post<ApiSuccessResponse<{ inviteLink: string }>>('/members/invite', data),
+  myInvitations: () =>
+    apiClient.get<ApiSuccessResponse<PendingInvitation[]>>('/members/my-invitations'),
+  listInvitations: () =>
+    apiClient.get<ApiSuccessResponse<WorkspaceInvitation[]>>('/members/invitations'),
   update: (id: string, data: { status?: string; organizationId?: string }) =>
     apiClient.patch<ApiSuccessResponse<Member>>(`/members/${id}`, data),
   suspend: (id: string) => apiClient.patch(`/members/${id}/suspend`),
@@ -106,7 +145,7 @@ export const rolesApi = {
 export const teamsApi = {
   list: () => apiClient.get<ApiSuccessResponse<Team[]>>('/teams'),
   get: (id: string) => apiClient.get<ApiSuccessResponse<Team>>(`/teams/${id}`),
-  create: (data: { name: string; organizationId?: string; description?: string }) =>
+  create: (data: { name: string; organizationId?: string; parentId?: string | null; leadMemberId?: string; description?: string }) =>
     apiClient.post<ApiSuccessResponse<Team>>('/teams', data),
   update: (id: string, data: Partial<Team>) =>
     apiClient.patch<ApiSuccessResponse<Team>>(`/teams/${id}`, data),

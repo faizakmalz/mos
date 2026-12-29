@@ -8,8 +8,10 @@ import {
   Res,
   HttpCode,
   HttpStatus,
+  UseGuards,
 } from '@nestjs/common'
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger'
+import { Throttle } from '@nestjs/throttler'
 import { Request, Response } from 'express'
 import { AuthService } from './auth.service'
 import { RegisterDto } from './dto/register.dto'
@@ -20,41 +22,66 @@ import { Public } from '../../common/auth/decorators/public.decorator'
 import { NoWorkspaceRequired } from '../../common/auth/decorators/no-workspace-required.decorator'
 import { CurrentUser } from '../../common/auth/decorators/current-user.decorator'
 import { JwtRefreshGuard } from '../../common/auth/guards/jwt-refresh.guard'
-import { UseGuards } from '@nestjs/common'
+import { extractCookie } from '../../common/auth/cookie.util'
 import { successResponse } from '../../common/responses/response.helper'
 import type { JwtPayload } from '../../common/auth/interfaces/jwt-payload.interface'
+
+const ACCESS_COOKIE = 'mos_access_token'
+const REFRESH_COOKIE = 'mos_refresh_token'
 
 @ApiTags('Auth')
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
+  private setAuthCookies(
+    req: Request,
+    res: Response,
+    tokens: { accessToken: string; refreshToken: string },
+  ) {
+    const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https'
+    const baseOpts = {
+      httpOnly: true,
+      secure: isHttps,
+      sameSite: 'lax' as const,
+      path: '/',
+    }
+    res.cookie(ACCESS_COOKIE, tokens.accessToken, {
+      ...baseOpts,
+      maxAge: 15 * 60 * 1000,
+    })
+    res.cookie(REFRESH_COOKIE, tokens.refreshToken, {
+      ...baseOpts,
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    })
+  }
+
   @Post('register')
   @Public()
+  @Throttle({ long: { limit: 25, ttl: 60000 } })
   @ApiOperation({ summary: 'Register a new account' })
-  async register(@Body() dto: RegisterDto) {
-    const result = await this.authService.register(dto)
+  async register(
+    @Body() dto: RegisterDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.authService.register(dto, req.headers['user-agent'], req.ip)
+    this.setAuthCookies(req, res, result.tokens)
     return successResponse(result, 'Account created successfully')
   }
 
   @Post('login')
   @Public()
+  @Throttle({ long: { limit: 25, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Login with email and password' })
-  async login(@Body() dto: LoginDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const result = await this.authService.login(
-      dto,
-      req.headers['user-agent'],
-      req.ip,
-    )
-
-    res.cookie('mos_access_token', result.tokens.accessToken, {
-      httpOnly: false, // Diset false dulu/atau true jika mau secure, yang penting sameSite:'lax'
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 15 * 60 * 1000, // Misal 15 menit sesuai expiry JWT
-    })
-
+  async login(
+    @Body() dto: LoginDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.authService.login(dto, req.headers['user-agent'], req.ip)
+    this.setAuthCookies(req, res, result.tokens)
     return successResponse(result, 'Login successful')
   }
 
@@ -64,25 +91,29 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Refresh access token' })
   async refresh(
-    @CurrentUser() user: JwtPayload & { refreshToken: string },@Res({ passthrough: true }) res: Response
+    @CurrentUser() user: JwtPayload & { refreshToken: string },
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
   ) {
     const result = await this.authService.refresh(user.sub, user.refreshToken)
-    res.cookie('mos_access_token', result.tokens.accessToken, {
-      httpOnly: false,
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 15 * 60 * 1000,
-    })
+    this.setAuthCookies(req, res, result.tokens)
     return successResponse(result, 'Token refreshed')
   }
 
   @Post('logout')
+  @NoWorkspaceRequired()
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Logout current session' })
-  async logout(@CurrentUser('sub') userId: string, @Res({ passthrough: true }) res: Response) {
-    await this.authService.logout(userId)
-    res.clearCookie('mos_access_token', { path: '/' })
+  async logout(
+    @CurrentUser('sub') userId: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const refreshToken = extractCookie(req, REFRESH_COOKIE) ?? undefined
+    await this.authService.logout(userId, refreshToken)
+    res.clearCookie(ACCESS_COOKIE, { path: '/' })
+    res.clearCookie(REFRESH_COOKIE, { path: '/' })
     return successResponse(null, 'Logged out successfully')
   }
 
@@ -109,6 +140,7 @@ export class AuthController {
 
   @Post('forgot-password')
   @Public()
+  @Throttle({ long: { limit: 5, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Request password reset' })
   async forgotPassword(@Body() dto: ForgotPasswordDto) {
@@ -118,6 +150,7 @@ export class AuthController {
 
   @Post('reset-password')
   @Public()
+  @Throttle({ long: { limit: 5, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Reset password with token' })
   async resetPassword(@Body() dto: ResetPasswordDto) {

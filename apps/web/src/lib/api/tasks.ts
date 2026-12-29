@@ -1,5 +1,6 @@
 import { apiClient } from './client'
 import type { ApiSuccessResponse } from './types'
+import type { DocLinkSummary } from './docs'
 
 export interface MemberRef {
   id: string
@@ -8,10 +9,19 @@ export interface MemberRef {
   avatarUrl: string | null
 }
 
+export interface TaskChecklistItem {
+  id: string
+  label: string
+  done: boolean
+}
+
+export type TaskRecurrenceRule = 'none' | 'monthly' | 'quarterly' | 'yearly'
+
 export interface Task {
   id: string
   workspaceId: string
   projectId: string
+  createdBy?: string | null
   parentTaskId: string | null
   title: string
   description: string | null
@@ -26,6 +36,16 @@ export interface Task {
   startDate: string | null
   dueDate: string | null
   position: number
+  recurrenceRule?: TaskRecurrenceRule | null
+  checklist?: TaskChecklistItem[] | null
+  relatedDocIds?: string[]
+  relatedDocs?: DocLinkSummary[]
+  project?: {
+    id: string
+    name: string
+    code: string | null
+    teamId: string | null
+  } | null
   createdAt: string
   updatedAt: string
 }
@@ -43,6 +63,10 @@ export interface CreateTaskInput {
   startDate?: string
   dueDate?: string
   parentTaskId?: string
+  position?: number
+  recurrenceRule?: TaskRecurrenceRule
+  checklist?: TaskChecklistItem[]
+  relatedDocIds?: string[]
 }
 
 export interface MoveTaskInput {
@@ -53,6 +77,7 @@ export interface MoveTaskInput {
 
 export interface TaskListParams {
   projectId?: string
+  teamId?: string
   status?: string
   assigneeId?: string
   reviewerId?: string

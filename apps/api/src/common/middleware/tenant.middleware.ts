@@ -48,19 +48,19 @@ export class TenantMiddleware implements NestMiddleware {
   }
 
   private resolveWorkspaceId(req: Request): string | undefined {
-    // 1. Header (preferred for programmatic access)
-    const headerValue = req.headers['x-workspace-id']
-    if (typeof headerValue === 'string' && headerValue.trim()) {
-      return headerValue.trim()
-    }
-
-    // 2. Route param — NestJS populates req.params after routing,
-    //    but middleware runs before. We parse from the URL path directly.
+    // 1. Explicit workspace URL (/workspaces/:id/...) always takes precedence over any
+    //    ambient X-Workspace-ID header (which could hold a stale workspace during creation/switch).
     const pathMatch = req.path.match(
       /\/workspaces\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i,
     )
     if (pathMatch?.[1]) {
       return pathMatch[1]
+    }
+
+    // 2. Header (preferred for scoped resource requests)
+    const headerValue = req.headers['x-workspace-id']
+    if (typeof headerValue === 'string' && headerValue.trim()) {
+      return headerValue.trim()
     }
 
     // 3. Query param fallback

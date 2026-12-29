@@ -1,19 +1,34 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { Save } from 'lucide-react'
-import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 
-interface XlsxEditorProps {
-  buffer: ArrayBuffer
-  onSave: (file: File) => void
+interface XlsxUniverComponentProps {
+  loadKey: string
+  buffer: ArrayBuffer | null
+  initialSnapshot?: Record<string, unknown> | null
   editable?: boolean
+  onSnapshotDirty?: (snapshot: Record<string, unknown>) => void
+  className?: string
 }
 
-export function XlsxEditor({ buffer, onSave, editable = true }: XlsxEditorProps) {
-  const [Comp, setComp] = useState<React.ComponentType<{ buffer: ArrayBuffer; editable?: boolean }> | null>(null)
-  const [saving, setSaving] = useState(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
+interface XlsxEditorProps {
+  loadKey: string
+  buffer: ArrayBuffer | null
+  initialSnapshot?: Record<string, unknown> | null
+  editable?: boolean
+  onSnapshotDirty?: (snapshot: Record<string, unknown>) => void
+  className?: string
+}
+
+export function XlsxEditor({
+  loadKey,
+  buffer,
+  initialSnapshot,
+  editable = true,
+  onSnapshotDirty,
+  className = 'h-full w-full',
+}: XlsxEditorProps) {
+  const [Comp, setComp] = useState<React.ComponentType<XlsxUniverComponentProps> | null>(null)
 
   useEffect(() => {
     let disposed = false
@@ -26,41 +41,24 @@ export function XlsxEditor({ buffer, onSave, editable = true }: XlsxEditorProps)
     }
   }, [])
 
-  const handleSave = async () => {
-    setSaving(true)
-    setSaveError(null)
-    try {
-      const { saveCurrentWorkbook } = await import('./xlsx-univer')
-      const file = await saveCurrentWorkbook()
-      onSave(file)
-    } catch (e) {
-      setSaveError(e instanceof Error ? e.message : 'Could not save the spreadsheet. Please try again.')
-    } finally {
-      setSaving(false)
-    }
-  }
-
   if (!Comp) {
     return (
-      <div className="flex justify-center py-16">
+      <div className="flex flex-1 items-center justify-center">
         <Spinner size="lg" />
       </div>
     )
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      <Comp buffer={buffer} editable={editable} />
-      {editable && (
-        <div className="flex flex-col items-end gap-2">
-          {saveError && <p className="text-sm text-destructive">{saveError}</p>}
-          <div className="flex justify-end">
-            <Button onClick={handleSave} disabled={saving}>
-              <Save className="h-4 w-4 mr-1" /> {saving ? 'Saving...' : 'Save Spreadsheet'}
-            </Button>
-          </div>
-        </div>
-      )}
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <Comp
+        loadKey={loadKey}
+        buffer={buffer}
+        initialSnapshot={initialSnapshot}
+        editable={editable}
+        onSnapshotDirty={onSnapshotDirty}
+        className={className}
+      />
     </div>
   )
 }

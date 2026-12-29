@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common'
 import { ConfigModule } from '@nestjs/config'
-import { ThrottlerModule } from '@nestjs/throttler'
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler'
 import { APP_GUARD } from '@nestjs/core'
 import { DatabaseModule } from './database/database.module'
 import { HealthModule } from './health/health.module'
@@ -29,7 +29,9 @@ import { CommentModule } from './modules/comment/comment.module'
 import { MailModule } from './modules/mail/mail.module'
 import { NoteModule } from './modules/note/note.module'
 import { DocModule } from './modules/docs/doc.module'
+import { PortalModule } from './modules/portal/portal.module'
 import { StorageModule } from './common/storage/storage.module'
+import { NotificationModule } from './modules/notification/notification.module'
 import appConfig from './config/app.config'
 import databaseConfig from './config/database.config'
 import jwtConfig from './config/jwt.config'
@@ -39,12 +41,12 @@ import jwtConfig from './config/jwt.config'
     ConfigModule.forRoot({
       isGlobal: true,
       load: [appConfig, databaseConfig, jwtConfig],
-      envFilePath: ['.env.local', '.env'],
+      envFilePath: ['.env.local', '.env', '../../.env.local', '../../.env'],
     }),
     ThrottlerModule.forRoot([
-      { name: 'short', ttl: 1000, limit: 10 },
-      { name: 'medium', ttl: 10000, limit: 50 },
-      { name: 'long', ttl: 60000, limit: 200 },
+      { name: 'short', ttl: 1000, limit: 30 },
+      { name: 'medium', ttl: 10000, limit: 150 },
+      { name: 'long', ttl: 60000, limit: 600 },
     ]),
     DatabaseModule,
     TenantModule,
@@ -69,9 +71,12 @@ import jwtConfig from './config/jwt.config'
     MailModule,
     NoteModule,
     DocModule,
+    PortalModule,
     StorageModule,
+    NotificationModule,
   ],
   providers: [
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: WorkspaceGuard },
     { provide: APP_GUARD, useClass: MemberContextGuard },

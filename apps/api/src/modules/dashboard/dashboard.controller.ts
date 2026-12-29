@@ -3,10 +3,12 @@ import {
   Get,
   Param,
   ParseUUIDPipe,
+  Post,
   Query,
 } from '@nestjs/common'
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiHeader } from '@nestjs/swagger'
 import { MetricsService } from './metrics.service'
+import { DigestService } from './digest.service'
 import { CurrentUser } from '../../common/auth/decorators/current-user.decorator'
 import { WorkspaceId } from '../../common/auth/decorators/workspace.decorator'
 import { RequirePermissions } from '../../common/auth/decorators/permissions.decorator'
@@ -18,7 +20,18 @@ import { successResponse } from '../../common/responses/response.helper'
 @ApiHeader({ name: 'X-Workspace-ID', required: true })
 @Controller('dashboards')
 export class DashboardController {
-  constructor(private readonly metricsService: MetricsService) {}
+  constructor(
+    private readonly metricsService: MetricsService,
+    private readonly digestService: DigestService,
+  ) {}
+
+  @Post('digest/send')
+  @RequirePermissions(PERMISSIONS.dashboard.read)
+  @ApiOperation({ summary: 'Send weekly workspace summary digest email' })
+  async sendDigest(@WorkspaceId() workspaceId: string, @CurrentUser('sub') userId: string) {
+    const summary = await this.digestService.sendWorkspaceDigest(workspaceId, userId)
+    return successResponse(summary, 'Weekly digest dispatched')
+  }
 
   @Get('workspace/metrics')
   @RequirePermissions(PERMISSIONS.dashboard.metrics)

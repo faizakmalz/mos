@@ -9,6 +9,14 @@ export interface WorkspaceMetrics {
   completionRate: number
   activeMembersCount: number
   overdueTasks: number
+  goalsSummary?: {
+    total: number
+    completed: number
+    onTrack: number
+    atRisk: number
+    behind: number
+    averageProgress: number
+  }
 }
 
 export interface ProjectMetrics {
@@ -84,8 +92,11 @@ export interface PeopleTeam {
   teamId: string
   name: string
   organizationId: string | null
+  memberIds?: string[]
   totalTasks: number
   completedTasks: number
+  inProgressTasks?: number
+  reviewTasks?: number
   overdueTasks: number
   completionRate: number
   membersWithTasks: number

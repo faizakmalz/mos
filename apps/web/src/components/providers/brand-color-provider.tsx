@@ -2,10 +2,10 @@
 import { useEffect } from 'react'
 import { useWorkspaceSettings } from '@/hooks/use-workspace'
 import { useWorkspaceStore } from '@/stores/workspace.store'
+import { resolveVerticalMode } from '@/lib/vertical-presets'
 
 /**
- * Applies the workspace brand color to the app's primary/ring CSS variables.
- * Only reads the workspace-level setting; individual users cannot override.
+ * Applies the workspace brand color & vertical canvas theme to root CSS variables.
  */
 export function BrandColorProvider({ children }: { children: React.ReactNode }) {
   const currentWorkspace = useWorkspaceStore((s) => s.currentWorkspace)
@@ -13,6 +13,8 @@ export function BrandColorProvider({ children }: { children: React.ReactNode }) 
 
   useEffect(() => {
     const root = document.documentElement
+    root.dataset.vertical = resolveVerticalMode(currentWorkspace?.industry)
+
     const color = settings?.brandColor
     if (color) {
       root.style.setProperty('--primary', color)
@@ -21,7 +23,7 @@ export function BrandColorProvider({ children }: { children: React.ReactNode }) 
       root.style.removeProperty('--primary')
       root.style.removeProperty('--ring')
     }
-  }, [settings?.brandColor])
+  }, [settings?.brandColor, currentWorkspace?.industry])
 
   return <>{children}</>
 }

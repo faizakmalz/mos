@@ -1,6 +1,6 @@
 'use client'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { projectsApi, type Project } from '@/lib/api/projects'
+import { projectsApi } from '@/lib/api/projects'
 
 export const projectKeys = {
   all: ['projects'] as const,
@@ -35,13 +35,8 @@ export function useProjectMembers(id: string) {
 export function useCreateProject() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (data: {
-      name: string
-      description?: string
-      teamId?: string
-      priority?: string
-      dueDate?: string
-    }) => projectsApi.create(data).then((r) => r.data.data),
+    mutationFn: (data: Parameters<typeof projectsApi.create>[0]) =>
+      projectsApi.create(data).then((r) => r.data.data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: projectKeys.all }),
   })
 }
@@ -49,7 +44,7 @@ export function useCreateProject() {
 export function useUpdateProject(id: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (data: Partial<Project>) =>
+    mutationFn: (data: Parameters<typeof projectsApi.update>[1]) =>
       projectsApi.update(id, data).then((r) => r.data.data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: projectKeys.detail(id) })

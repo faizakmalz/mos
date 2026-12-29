@@ -23,6 +23,12 @@ export class ProjectEntity extends WorkspaceScopedEntity {
   @Column({ name: 'owner_member_id', type: 'uuid', nullable: true })
   ownerMemberId: string | null
 
+  @Column({ name: 'client_name', type: 'varchar', nullable: true })
+  clientName: string | null
+
+  @Column({ name: 'client_contact', type: 'varchar', nullable: true })
+  clientContact: string | null
+
   @Column({ type: 'varchar', default: 'draft' })
   status: string
 
@@ -37,4 +43,13 @@ export class ProjectEntity extends WorkspaceScopedEntity {
 
   @Column({ type: 'decimal', precision: 5, scale: 2, default: 0 })
   progress: number
+
+  @Column({ name: 'budget_amount', type: 'bigint', nullable: true })
+  budgetAmount: string | null
+
+  @Column({ name: 'billed_amount', type: 'bigint', nullable: true })
+  billedAmount: string | null
+
+  @Column({ name: 'related_doc_ids', type: 'jsonb', default: () => "'[]'" })
+  relatedDocIds: string[]
 }

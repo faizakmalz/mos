@@ -8,6 +8,7 @@ export interface WorkspaceSummary {
   slug: string
   logoUrl?: string | null
   plan: string
+  industry?: string | null
 }
 
 interface WorkspaceState {

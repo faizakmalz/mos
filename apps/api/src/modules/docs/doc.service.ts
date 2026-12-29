@@ -7,10 +7,10 @@ import {
   forwardRef,
 } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
-import { Repository } from 'typeorm'
+import { In, IsNull, Repository } from 'typeorm'
 import type { Readable } from 'node:stream'
-import { Document, Packer, Paragraph } from 'docx'
 import { DocEntity, DocType } from './entities/doc.entity'
+import { buildDocxBufferFromTiptap } from './docx-serializer'
 import type { CreateDocDto } from './dto/create-doc.dto'
 import type { UpdateDocDto } from './dto/update-doc.dto'
 import { ActivityService } from '../activity/activity.service'
@@ -27,6 +27,13 @@ export interface DocFilters {
   archived?: boolean
   pinned?: boolean
   type?: DocType
+}
+
+export interface DocLinkSummary {
+  id: string
+  title: string
+  type: DocType
+  projectId: string | null
 }
 
 const MIME_BY_TYPE: Record<DocType, string> = {
@@ -68,6 +75,7 @@ export class DocService {
       fileKey: null,
       fileName,
       mimeType: MIME_BY_TYPE[dto.type],
+      content: dto.type === 'docx' && dto.content?.length ? dto.content : null,
       isPinned: dto.isPinned ?? false,
       position: dto.position ?? 0,
       version: 1,
@@ -76,9 +84,9 @@ export class DocService {
     doc.fileKey = this.fileKey(workspaceId, doc.id, ext)
     await this.docRepo.save(doc)
 
-    // Generate a blank document binary and persist it.
+    // Generate document binary (with optional template content) and persist it.
     if (dto.type === 'docx') {
-      await this.writeBlankDocx(doc)
+      await this.writeBlankDocx(doc, dto.content ?? null)
     } else {
       await this.writeBlankXlsx(doc)
     }
@@ -201,13 +209,27 @@ export class DocService {
     const doc = await this.findOne(id, workspaceId, userId)
     const update: Partial<DocEntity> = { updatedBy: userId }
 
-    if (dto.title !== undefined) update.title = dto.title
+    if (dto.title !== undefined) {
+      update.title = dto.title
+      update.fileName = `${dto.title}.${doc.type}`
+    }
     if (dto.content !== undefined) update.content = dto.content
     if (dto.isPinned !== undefined) update.isPinned = dto.isPinned
     if (dto.isArchived !== undefined) update.isArchived = dto.isArchived
     if (dto.position !== undefined) update.position = dto.position
 
     Object.assign(doc, update)
+
+    if (doc.type === 'docx' && dto.content !== undefined) {
+      const buffer = await buildDocxBufferFromTiptap(doc.title, dto.content)
+      if (!doc.fileKey) {
+        doc.fileKey = this.fileKey(workspaceId, doc.id, doc.type)
+      }
+      await this.storage.upload(doc.fileKey, buffer, doc.mimeType ?? MIME_BY_TYPE.docx)
+      doc.fileSize = buffer.length
+      doc.version += 1
+    }
+
     await this.docRepo.save(doc)
 
     await this.activityService.log({
@@ -305,15 +327,8 @@ export class DocService {
     }
   }
 
-  private async writeBlankDocx(doc: DocEntity): Promise<void> {
-    const d = new Document({
-      sections: [
-        {
-          children: [new Paragraph({ children: [] })],
-        },
-      ],
-    })
-    const buffer = await Packer.toBuffer(d)
+  private async writeBlankDocx(doc: DocEntity, content?: Record<string, unknown>[] | null): Promise<void> {
+    const buffer = await buildDocxBufferFromTiptap(doc.title, content)
     doc.fileSize = buffer.length
     await this.storage.upload(doc.fileKey!, buffer, doc.mimeType!)
     await this.docRepo.save(doc)
@@ -364,5 +379,55 @@ export class DocService {
     }
     const zip = zipSync(files)
     return Buffer.from(zip)
+  }
+
+  /** Validate and deduplicate shared (non-personal) doc IDs belonging to the workspace. */
+  async validateLinkableDocIds(workspaceId: string, rawIds?: string[]): Promise<string[]> {
+    if (!rawIds?.length) return []
+    const uniqueIds = Array.from(new Set(rawIds))
+    const docs = await this.docRepo.find({
+      where: {
+        id: In(uniqueIds),
+        workspaceId,
+        deletedAt: IsNull(),
+        profileId: IsNull(),
+      },
+      select: ['id'],
+    })
+    if (docs.length !== uniqueIds.length) {
+      throw new BadRequestException(
+        'One or more linked documents do not exist in this workspace or are private personal docs',
+      )
+    }
+    return uniqueIds
+  }
+
+  /** Batch-resolve shared doc summaries for project/task enrichment without N+1 queries. */
+  async resolveDocLinksMap(
+    workspaceId: string,
+    rawIds: string[],
+  ): Promise<Map<string, DocLinkSummary>> {
+    const uniqueIds = Array.from(new Set(rawIds.filter(Boolean)))
+    const map = new Map<string, DocLinkSummary>()
+    if (!workspaceId || !uniqueIds.length) return map
+
+    const docs = await this.docRepo.find({
+      where: {
+        id: In(uniqueIds),
+        workspaceId,
+        deletedAt: IsNull(),
+        profileId: IsNull(),
+      },
+      select: ['id', 'title', 'type', 'projectId'],
+    })
+    for (const d of docs) {
+      map.set(d.id, {
+        id: d.id,
+        title: d.title,
+        type: d.type,
+        projectId: d.projectId,
+      })
+    }
+    return map
   }
 }

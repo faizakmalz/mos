@@ -1,7 +1,9 @@
-export default function Loading() {
+import { RouteSegmentPending } from '@/components/layout/route-segment-pending'
+
+export default function RootLoading() {
   return (
-    <div className="min-h-screen flex items-center justify-center">
-      <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+    <div className="flex min-h-screen items-center justify-center bg-background">
+      <RouteSegmentPending label="Memuat..." />
     </div>
   )
 }

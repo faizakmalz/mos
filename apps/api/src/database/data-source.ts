@@ -1,16 +1,26 @@
 import 'reflect-metadata'
 import { DataSource } from 'typeorm'
 import * as dotenv from 'dotenv'
+import { existsSync } from 'node:fs'
 import { join, resolve } from 'path'
 
-// Load env — tries apps/api/.env first, then project root .env
-// This covers both: running from apps/api AND from project root
-const apiRoot = process.cwd()
-const projectRoot = resolve(apiRoot, '../../')
+// Resolve env files regardless of whether invoked from repo root, apps/api, or
+// inside the compiled Docker runner (/app/dist/database/data-source.js).
+const cwd = process.cwd()
+const isCompiled = __dirname.includes(`${join('dist', 'database')}`)
+const apiRoot = isCompiled ? resolve(__dirname, '../..') : resolve(__dirname, '../..')
+const projectRoot = resolve(apiRoot, '../..')
 
-dotenv.config({ path: join(projectRoot, '.env') })         // root .env (lowest priority)
-dotenv.config({ path: join(apiRoot, '.env'), override: true })         // apps/api/.env
-dotenv.config({ path: join(apiRoot, '.env.local'), override: true })   // local overrides (highest)
+for (const envPath of [
+  join(projectRoot, '.env'),
+  join(cwd, '.env'),
+  join(apiRoot, '.env'),
+  join(apiRoot, '.env.local'),
+]) {
+  if (existsSync(envPath)) {
+    dotenv.config({ path: envPath, override: true })
+  }
+}
 
 const sslEnabled = process.env.DB_SSL === 'true'
 
@@ -24,7 +34,7 @@ export const AppDataSource = new DataSource({
   ssl: sslEnabled ? { rejectUnauthorized: false } : false,
   synchronize: false,
   logging: process.env.DB_LOGGING === 'true',
-  entities: [join(apiRoot, 'src/**/*.entity.{ts,js}')],
-  migrations: [join(apiRoot, 'src/database/migrations/**/*.{ts,js}')],
+  entities: [join(__dirname, '../**/*.entity.{ts,js}')],
+  migrations: [join(__dirname, 'migrations/**/*.{ts,js}')],
   migrationsTableName: 'migrations',
 })

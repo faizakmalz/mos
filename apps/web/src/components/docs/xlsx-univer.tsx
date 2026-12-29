@@ -10,115 +10,110 @@ import '@univerjs/preset-sheets-core/lib/index.css'
 import '@univerjs/preset-sheets-advanced/lib/index.css'
 import { xlsxBufferToSnapshot, snapshotToXlsxBlob } from '@/lib/xlsx-convert'
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let univerAPI: any = null
 
-/** Try Univer-server exchange first, fall back to local SheetJS conversion. */
-async function importToSnapshot(buffer: ArrayBuffer): Promise<any | null> {
+async function importToSnapshot(buffer: ArrayBuffer): Promise<Record<string, unknown> | null> {
   if (!buffer || buffer.byteLength === 0) {
-    return xlsxBufferToSnapshot(buffer)
+    return (await xlsxBufferToSnapshot(buffer)) as unknown as Record<string, unknown>
   }
-  // Skip facade if no Univer server (it always 404s)
-  // try facade first for forward-compat
-  if (univerAPI?.importXLSXToSnapshotAsync) {
-    try {
-      const file = new File([buffer], 'sheet.xlsx', {
-        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      })
-      const snap = await univerAPI.importXLSXToSnapshotAsync(file)
-      if (snap) return snap
-    } catch {
-      /* no Univer server configured — use local conversion */
-    }
-  }
-  return xlsxBufferToSnapshot(buffer)
+  return (await xlsxBufferToSnapshot(buffer)) as unknown as Record<string, unknown>
+}
+
+export function getActiveWorkbookSnapshot(): Record<string, unknown> | null {
+  if (!univerAPI) return null
+  const workbook = univerAPI.getActiveWorkbook?.()
+  if (!workbook) return null
+  return (workbook.save?.() ?? null) as Record<string, unknown> | null
 }
 
 export async function saveCurrentWorkbook(): Promise<File> {
   await whenReady()
   if (!univerAPI) {
-    throw new Error('Spreadsheet is still loading. Please wait a moment and try again.')
+    throw new Error('Spreadsheet masih memuat. Tunggu sebentar lalu coba lagi.')
   }
   const workbook = univerAPI.getActiveWorkbook()
   if (!workbook) {
-    throw new Error('No active spreadsheet found. Please reopen the document.')
+    throw new Error('Workbook aktif tidak ditemukan.')
   }
 
-  // Use workbook.save() (recommended over deprecated getSnapshot)
   const snapshot = workbook.save()
   if (!snapshot) {
-    throw new Error('Could not read spreadsheet data. Please try again.')
+    throw new Error('Gagal membaca data spreadsheet.')
   }
 
-  // Try Univer-server exchange (requires backend)
-  if (univerAPI.exportXLSXBySnapshotAsync) {
-    try {
-      const result = await univerAPI.exportXLSXBySnapshotAsync(snapshot)
-      if (result) {
-        const blob = result instanceof Blob ? result : new Blob([result])
-        return new File([blob], 'sheet.xlsx', {
-          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        })
-      }
-    } catch {
-      /* no Univer server configured — use local conversion */
-    }
-  }
-
-  // SheetJS fallback: convert snapshot -> xlsx bytes
   const blob = await snapshotToXlsxBlob(snapshot)
   if (!blob || blob.size === 0) {
-    throw new Error('Export produced an empty file. Please try again.')
+    throw new Error('Hasil ekspor spreadsheet kosong.')
   }
   return new File([blob], 'sheet.xlsx', {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   })
 }
 
-export function setCurrentWorkbookBuffer(buffer: ArrayBuffer) {
-  currentBuffer = buffer
-}
-
-let currentBuffer: ArrayBuffer | null = null
 let readyResolvers: Array<() => void> = []
 let readyFlag = false
-/** Bumped on every unmount so stale saves abort instead of hanging. */
 let readyGeneration = 0
+
 function whenReady(): Promise<void> {
   if (readyFlag) return Promise.resolve()
   const generation = readyGeneration
   return new Promise((resolve) => {
     readyResolvers.push(() => {
-      // If the component unmounted while waiting, resolve anyway so the
-      // caller fails fast with "not ready" instead of hanging forever.
       void generation
       resolve()
     })
   })
 }
+
 function markReady() {
   readyFlag = true
   readyResolvers.forEach((r) => r())
   readyResolvers = []
 }
+
 function resetReady() {
   readyGeneration += 1
   readyFlag = false
-  // Settle any pending waiters so they fail fast instead of hanging.
   readyResolvers.forEach((r) => r())
   readyResolvers = []
 }
 
-export function XlsxUniver({ buffer, editable = true }: { buffer: ArrayBuffer; editable?: boolean }) {
+interface XlsxUniverProps {
+  /** Changes only when opening another doc or restoring/discarding a local draft. */
+  loadKey: string
+  buffer: ArrayBuffer | null
+  initialSnapshot?: Record<string, unknown> | null
+  editable?: boolean
+  onSnapshotDirty?: (snapshot: Record<string, unknown>) => void
+  className?: string
+}
+
+export function XlsxUniver({
+  loadKey,
+  buffer,
+  initialSnapshot,
+  editable = true,
+  onSnapshotDirty,
+  className = 'h-full w-full overflow-hidden',
+}: XlsxUniverProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const editableRef = useRef(editable)
   editableRef.current = editable
+  const onDirtyRef = useRef(onSnapshotDirty)
+  onDirtyRef.current = onSnapshotDirty
+  const bufferRef = useRef(buffer)
+  bufferRef.current = buffer
+  const initialSnapshotRef = useRef(initialSnapshot)
+  initialSnapshotRef.current = initialSnapshot
 
   useEffect(() => {
     const container = containerRef.current
     if (!container) return
     let disposed = false
+    let hydrating = true
+    let dirtyTimer: ReturnType<typeof setTimeout> | null = null
 
-    // Create the Univer instance (only once per mount).
     const { univer, univerAPI: api } = createUniver({
       locale: LocaleType.EN_US,
       locales: {
@@ -131,26 +126,37 @@ export function XlsxUniver({ buffer, editable = true }: { buffer: ArrayBuffer; e
     })
     univerAPI = api
     if (typeof window !== 'undefined') {
-      ;(window as any).__univerAPI = api
-      ;(window as any).__saveWb = saveCurrentWorkbook
+      ;(window as unknown as Record<string, unknown>).__univerAPI = api
+      ;(window as unknown as Record<string, unknown>).__saveWb = saveCurrentWorkbook
     }
-    currentBuffer = buffer
 
-    // Read-only mode: hide editing affordances.
     if (!editableRef.current) {
       try {
-        univerAPI.setEditable?.(false)
+        ;(api as unknown as { setEditable?: (v: boolean) => void }).setEditable?.(false)
       } catch {
         /* noop */
       }
     }
 
-    // Load the xlsx buffer into a workbook.
+    const commandDisposable = api.addEvent?.(api.Event.CommandExecuted, (ev: { type?: number }) => {
+      // CommandType.MUTATION === 2; ignore selection/UI scroll commands & initial hydration
+      if (hydrating || disposed || !editableRef.current) return
+      if (ev?.type !== 2) return
+      if (dirtyTimer) clearTimeout(dirtyTimer)
+      dirtyTimer = setTimeout(() => {
+        if (disposed) return
+        const snap = getActiveWorkbookSnapshot()
+        if (snap) onDirtyRef.current?.(snap)
+      }, 400)
+    })
+
     const load = async () => {
       let loaded = false
       try {
-        const snapshot = await importToSnapshot(currentBuffer!)
-        if (snapshot) {
+        const snapshot =
+          initialSnapshotRef.current ??
+          (bufferRef.current ? await importToSnapshot(bufferRef.current) : null)
+        if (snapshot && !disposed) {
           await api.createWorkbook(snapshot)
           loaded = true
         }
@@ -164,13 +170,20 @@ export function XlsxUniver({ buffer, editable = true }: { buffer: ArrayBuffer; e
             /* noop */
           }
         }
+        hydrating = false
         if (!disposed) markReady()
       }
     }
-    load()
+    void load()
 
     return () => {
       disposed = true
+      if (dirtyTimer) clearTimeout(dirtyTimer)
+      try {
+        commandDisposable?.dispose?.()
+      } catch {
+        /* noop */
+      }
       resetReady()
       univerAPI = null
       try {
@@ -179,7 +192,7 @@ export function XlsxUniver({ buffer, editable = true }: { buffer: ArrayBuffer; e
         /* noop */
       }
     }
-  }, [buffer])
+  }, [loadKey])
 
-  return <div ref={containerRef} className="h-[70vh] w-full overflow-hidden" />
+  return <div ref={containerRef} className={className} />
 }

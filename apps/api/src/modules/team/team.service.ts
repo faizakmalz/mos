@@ -44,6 +44,11 @@ export class TeamService {
           )
         })
     }
+    if (dto.parentId) {
+      await this.findOne(dto.parentId, workspaceId).catch(() => {
+        throw new BadRequestException(`Parent division ${dto.parentId} does not exist in this workspace`)
+      })
+    }
 
     const team = this.teamRepo.create({
       workspaceId,
@@ -51,6 +56,7 @@ export class TeamService {
       name: dto.name,
       code: dto.code ?? null,
       organizationId: dto.organizationId ?? null,
+      parentId: dto.parentId ?? null,
       leadMemberId: dto.leadMemberId ?? null,
       description: dto.description ?? null,
     })
@@ -100,6 +106,14 @@ export class TeamService {
             `Organization ${dto.organizationId} does not exist in this workspace`,
           )
         })
+    }
+    if (dto.parentId) {
+      if (dto.parentId === id) {
+        throw new BadRequestException('A division cannot be its own parent')
+      }
+      await this.findOne(dto.parentId, workspaceId).catch(() => {
+        throw new BadRequestException(`Parent division ${dto.parentId} does not exist in this workspace`)
+      })
     }
     Object.assign(team, { ...(dto as object), updatedBy: userId })
     await this.teamRepo.save(team)

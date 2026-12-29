@@ -2,24 +2,19 @@
 FROM node:20-alpine AS base
 WORKDIR /app
 
-# ─── Dependencies ────────────────────────────────────────────────────────────
-# The lockfile must be copied alongside package.json: `--frozen-lockfile` fails
-# without it, and it must be copied before the source so the install layer stays
-# cached across code changes.
+# ─── Dependencies (full devDependencies required for nest build) ───────────────
 FROM base AS deps
 COPY package.json package-lock.json ./
 COPY apps/api/package.json ./apps/api/
 COPY apps/web/package.json ./apps/web/
 COPY packages/types/package.json ./packages/types/
 COPY packages/config/package.json ./packages/config/
-RUN npm ci --omit=dev --ignore-scripts || npm install --ignore-scripts
+RUN npm ci --ignore-scripts || npm install --ignore-scripts
 
-# ─── Build ───────────────────────────────────────────────────────────────────
+# ─── Build & Prune ───────────────────────────────────────────────────────────
 FROM deps AS builder
 COPY . .
-# Workspace names are @mos/api and @mos/web. `--filter=api` matched nothing and
-# silently produced no dist/ at all.
-RUN npm run build --workspace @mos/api
+RUN npm run build --workspace @mos/api && npm prune --omit=dev
 
 # ─── Production ──────────────────────────────────────────────────────────────
 FROM node:20-alpine AS runner
@@ -30,9 +25,9 @@ COPY --from=builder /app/apps/api/dist ./dist
 COPY --from=builder /app/apps/api/package.json ./apps/api/package.json
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./package.json
+COPY docker/api-entrypoint.sh ./api-entrypoint.sh
+RUN sed -i 's/\r$//' ./api-entrypoint.sh && chmod +x ./api-entrypoint.sh
 
 EXPOSE 8000
-# API_VERSION is consumed by the global prefix; PORT keeps this in step with
-# the rest of the project (8000).
 ENV PORT=8000
-CMD ["node", "dist/main.js"]
+CMD ["./api-entrypoint.sh"]

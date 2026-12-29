@@ -23,6 +23,7 @@ import { WorkflowService } from './workflow.service'
 import { CreateWorkflowDto } from './dto/create-workflow.dto'
 import { UpdateWorkflowDto } from './dto/update-workflow.dto'
 import { CreateWorkflowStateDto } from './dto/create-workflow-state.dto'
+import { UpdateWorkflowStateDto } from './dto/update-workflow-state.dto'
 import { CreateWorkflowTransitionDto } from './dto/create-workflow-transition.dto'
 import { CurrentUser } from '../../common/auth/decorators/current-user.decorator'
 import { WorkspaceId } from '../../common/auth/decorators/workspace.decorator'
@@ -107,6 +108,22 @@ export class WorkflowController {
     assertBooleanFields(req.body, ['isInitial', 'isFinal'])
     const state = await this.workflowService.addState(id, workspaceId, userId, dto)
     return successResponse(state, 'Workflow state added')
+  }
+
+  @Patch(':id/states/:stateId')
+  @RequirePermissions(PERMISSIONS.workflow.update)
+  @ApiOperation({ summary: 'Update a workflow state (name, color, category, order)' })
+  async updateState(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('stateId', ParseUUIDPipe) stateId: string,
+    @WorkspaceId() workspaceId: string,
+    @CurrentUser('sub') userId: string,
+    @Body() dto: UpdateWorkflowStateDto,
+    @Req() req: Request,
+  ) {
+    assertBooleanFields(req.body, ['isInitial', 'isFinal'])
+    const state = await this.workflowService.updateState(id, stateId, workspaceId, userId, dto)
+    return successResponse(state, 'Workflow state updated')
   }
 
   @Post(':id/transitions')

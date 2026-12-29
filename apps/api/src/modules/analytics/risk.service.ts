@@ -136,6 +136,7 @@ export class RiskService {
         severity: days >= 7 ? 'high' : days >= 1 ? 'medium' : 'low',
         entityType: 'task',
         entityId: task.id,
+        projectId: task.projectId,
         title: task.title,
         detail: `Overdue by ${days} day${days === 1 ? '' : 's'}`,
         measure: days,
@@ -158,6 +159,7 @@ export class RiskService {
         severity: 'high',
         entityType: 'task',
         entityId: task.id,
+        projectId: task.projectId,
         title: task.title,
         detail: `Waiting on "${parent.title}"`,
         measure: 1,
@@ -187,6 +189,7 @@ export class RiskService {
         severity: idleDays >= thresholds.stalledDays * 2 ? 'high' : 'medium',
         entityType: 'task',
         entityId: task.id,
+        projectId: task.projectId,
         title: task.title,
         detail: `No status change for ${idleDays} days`,
         measure: idleDays,
@@ -265,6 +268,7 @@ if (progressPercent / 100 >= thresholds.atRiskProgressRatio) continue
         severity: daysLeft <= 3 ? 'high' : 'medium',
         entityType: 'project',
         entityId: project.id,
+        projectId: project.id,
         title: project.name,
         detail:
           daysLeft === 0

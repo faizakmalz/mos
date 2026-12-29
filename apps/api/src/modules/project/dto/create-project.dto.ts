@@ -1,4 +1,4 @@
-import { IsString, IsNotEmpty, IsOptional, IsUUID, IsDateString, IsIn } from 'class-validator'
+import { IsString, IsNotEmpty, IsOptional, IsUUID, IsDateString, IsIn, MaxLength, IsArray, ArrayMaxSize } from 'class-validator'
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 
 export class CreateProjectDto {
@@ -19,6 +19,18 @@ export class CreateProjectDto {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  clientName?: string
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  clientContact?: string
+
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsUUID()
   teamId?: string
 
@@ -31,6 +43,11 @@ export class CreateProjectDto {
   @IsOptional()
   @IsUUID()
   ownerMemberId?: string
+
+  @ApiPropertyOptional({ enum: ['draft', 'planned', 'active'] })
+  @IsOptional()
+  @IsIn(['draft', 'planned', 'active'])
+  status?: 'draft' | 'planned' | 'active'
 
   @ApiPropertyOptional({ enum: ['low', 'medium', 'high', 'critical'] })
   @IsOptional()
@@ -46,4 +63,19 @@ export class CreateProjectDto {
   @IsOptional()
   @IsDateString()
   dueDate?: string
+
+  @ApiPropertyOptional({ description: 'Project budget (RAB) in IDR' })
+  @IsOptional()
+  budgetAmount?: number
+
+  @ApiPropertyOptional({ description: 'Billed amount (termin) in IDR' })
+  @IsOptional()
+  billedAmount?: number
+
+  @ApiPropertyOptional({ type: [String], description: 'Shared workspace/project document UUIDs linked to this project' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsUUID(undefined, { each: true })
+  relatedDocIds?: string[]
 }

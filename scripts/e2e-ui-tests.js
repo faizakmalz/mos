@@ -72,13 +72,17 @@ async function main() {
 
   const richPath = path.join(process.env.TEMP || '/tmp', 'e2e-rich-' + Date.now() + '.docx')
   const docx2 = require(path.join(__dirname, '..', 'node_modules', 'docx', 'build', 'index.cjs'))
-  const { Document: D2, Packer: P2, Paragraph: P2P, TextRun: TR2 } = docx2
+  const { Document: D2, Packer: P2, Paragraph: P2P, TextRun: TR2, Header: H2, Footer: F2 } = docx2
   const HL = docx2.HeadingLevel || (docx2.default && docx2.default.HeadingLevel)
-  const richDoc = new D2({ sections: [{ children: [
-    new P2P({ heading: HL ? HL.HEADING_1 : undefined, children: [new TR2('Rich Heading')] }),
-    new P2P({ children: [new TR2({ text: 'Bold text', bold: true }), new TR2(' and '), new TR2({ text: 'italic', italics: true })] }),
-    new P2P({ children: [new TR2('Third paragraph with numbers: 12345')] }),
-  ] }] })
+  const richDoc = new D2({ sections: [{
+    headers: { default: new H2({ children: [new P2P('Corporate Header E2E')] }) },
+    footers: { default: new F2({ children: [new P2P('Confidential Footer E2E')] }) },
+    children: [
+      new P2P({ heading: HL ? HL.HEADING_1 : undefined, children: [new TR2('Rich Heading')] }),
+      new P2P({ children: [new TR2({ text: 'Bold text', bold: true }), new TR2(' and '), new TR2({ text: 'italic', italics: true })] }),
+      new P2P({ children: [new TR2('Third paragraph with numbers: 12345')] }),
+    ],
+  }] })
   fs.writeFileSync(richPath, await P2.toBuffer(richDoc))
 
   let r = await fetch(API + '/docs', { method: 'POST', headers: Object.assign({}, ah(token), { 'Content-Type': 'application/json' }), body: JSON.stringify({ title: 'E2E UI Xlsx', type: 'xlsx' }) })
@@ -121,25 +125,130 @@ async function main() {
 
     await page.click('button:has-text("New Document")')
     await page.locator('button', { hasText: 'Create' }).last().click()
+    await page.waitForURL(/\/docs\/[0-9a-f-]+/i, { timeout: 20000 })
     await page.waitForSelector('input[placeholder="Document title"]')
-    ok('editor sheet opens after create', true)
+    ok('full-page editor opens after create', true)
 
     var titleInput = page.locator('input[placeholder="Document title"]')
     var newTitle = 'E2E Docx ' + Date.now()
     await titleInput.fill(newTitle)
+
+    // Verify clicking anywhere on blank A4 paper focuses editor with no blue ring container
+    var paperBox = await page.locator('.mos-doc-paper').boundingBox()
+    await page.mouse.click(paperBox.x + 20, paperBox.y + 420)
+    var focusInfo = await page.evaluate(function() {
+      var pm = document.querySelector('.mos-doc-paper .ProseMirror')
+      var st = pm ? window.getComputedStyle(pm) : null
+      return {
+        focused: !!pm && (document.activeElement === pm || pm.contains(document.activeElement)),
+        outlineStyle: st ? st.outlineStyle : null,
+        boxShadow: st ? st.boxShadow : null,
+      }
+    })
+    ok(
+      'clicking empty paper area focuses editor without blue focus ring',
+      focusInfo.focused && (focusInfo.boxShadow === 'none' || !focusInfo.boxShadow),
+      JSON.stringify(focusInfo),
+    )
+
     await page.click('.ProseMirror')
     await page.keyboard.type('Hello from Playwright E2E editing session.')
-    await page.waitForTimeout(900)
-    await page.keyboard.press('Escape')
-    await page.waitForSelector('input[placeholder="Document title"]', { state: 'detached' })
+    // Insert PageBreak (Ctrl+Enter) and verify page 2 spawns visually
+    await page.keyboard.press('Control+Enter')
+    await page.keyboard.type('Second page paragraph.')
+    await page.waitForSelector('text=Halaman 2 dari 2', { timeout: 10000 })
+    ok('inserting page break spawns Page 2 sheet cleanly', true)
+
+    // Edit document header & verify OOXML header syncs on save
+    await page.locator('button[title="Klik untuk edit Header dokumen"]').first().click()
+    await page.locator('input[aria-label="Header dokumen"]').first().fill('PT Acme Indonesia')
+    await page.locator('button:has-text("Selesai")').first().click()
+
+    // Insert 120x80 PNG via DataTransfer paste and verify Wrap Kiri (float left) works
+    await page.evaluate(async function() {
+      var pm = document.querySelector('.mos-doc-paper .ProseMirror')
+      if (!pm) return
+      var canvas = document.createElement('canvas')
+      canvas.width = 120
+      canvas.height = 80
+      var ctx = canvas.getContext('2d')
+      ctx.fillStyle = '#4F46E5'
+      ctx.fillRect(0, 0, 120, 80)
+      var blob = await new Promise(function(res) { canvas.toBlob(res, 'image/png') })
+      var file = new File([blob], 'sample.png', { type: 'image/png' })
+      var dt = new DataTransfer()
+      dt.items.add(file)
+      pm.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+    })
+    await page.waitForSelector('.mos-doc-paper figure img', { timeout: 10000 })
+    await page.locator('.mos-doc-paper figure img').first().click()
+    await page.locator('button:has-text("Wrap Kiri")').first().click()
+    var wrapFloat = await page.evaluate(function() {
+      var fig = document.querySelector('.mos-doc-paper figure[data-wrap-mode="wrap-left"]')
+      return fig ? window.getComputedStyle(fig).float : null
+    })
+    ok('image Wrap Kiri applies float left for text wrapping', wrapFloat === 'left', String(wrapFloat))
+
+    await page.locator('button:has-text("Di Belakang Teks")').first().click()
+    var behindLayer = await page.evaluate(function() {
+      var fig = document.querySelector('.mos-doc-paper figure[data-wrap-mode="behind-text"]')
+      var img = fig ? fig.querySelector('img') : null
+      var p = document.querySelector('.mos-doc-paper .ProseMirror > p')
+      return fig && img && p
+        ? {
+            imgZ: Number(window.getComputedStyle(img).zIndex),
+            pZ: Number(window.getComputedStyle(p).zIndex),
+            figH: fig.getBoundingClientRect().height,
+          }
+        : null
+    })
+    ok(
+      'image Behind Text layers below text with zero flow height',
+      !!behindLayer && behindLayer.figH === 0 && behindLayer.imgZ < behindLayer.pZ,
+      JSON.stringify(behindLayer),
+    )
+
+    await page.locator('button:has-text("Di Depan Teks")').first().click()
+    var inFrontLayer = await page.evaluate(function() {
+      var img = document.querySelector('.mos-doc-paper figure[data-wrap-mode="in-front"] img')
+      var p = document.querySelector('.mos-doc-paper .ProseMirror > p')
+      return img && p
+        ? { imgZ: Number(window.getComputedStyle(img).zIndex), pZ: Number(window.getComputedStyle(p).zIndex) }
+        : null
+    })
+    ok(
+      'image In Front of Text layers above text',
+      !!inFrontLayer && inFrontLayer.imgZ > inFrontLayer.pZ,
+      JSON.stringify(inFrontLayer),
+    )
+
+    // Restore Wrap Kiri before saving so wrapSquare assertion stays covered too
+    await page.locator('button:has-text("Wrap Kiri")').first().click()
+    await page.waitForTimeout(450)
+
+    // Verify local-first browser draft survives reload before manual server Save
+    await page.reload()
+    await page.waitForSelector('input[placeholder="Document title"]')
+    await page.locator('.ProseMirror', { hasText: 'Playwright E2E' }).first().waitFor({ timeout: 20000 })
+    var restoredTitle = await page.locator('input[placeholder="Document title"]').inputValue()
+    ok('local browser draft survives reload before save', restoredTitle === newTitle, 'got "' + restoredTitle + '"')
+
+    // Manual Save to API
+    await page.click('button[aria-label="Simpan dokumen"]')
+    await page.waitForSelector('text=Tersimpan ke server', { timeout: 20000 })
+    ok('manual save commits doc to server', true)
+
+    await page.click('button[aria-label="Kembali ke daftar dokumen"]')
+    await page.waitForURL(/\/docs$/, { timeout: 15000 })
 
     var row = page.locator('div.group', { hasText: newTitle }).first()
     await row.waitFor()
     ok('doc appears in list after edit', await row.isVisible())
 
     await row.click()
+    await page.waitForURL(/\/docs\/[0-9a-f-]+/i, { timeout: 20000 })
     await page.waitForSelector('input[placeholder="Document title"]')
-    var tv = await titleInput.inputValue()
+    var tv = await page.locator('input[placeholder="Document title"]').inputValue()
     ok('title persisted in editor', tv === newTitle, 'got "' + tv + '"')
     var bodyOk = true, bodyText = ''
     try {
@@ -155,9 +264,25 @@ async function main() {
     var mine = docsList.find(function(d) { return d.title === newTitle })
     createdDocIds.push(mine.id)
 
+    // Verify downloaded .docx binary actually embeds the edited text
+    var docxBuf = Buffer.from(await (await fetch(API + '/docs/' + mine.id + '/download', { headers: ah(token) })).arrayBuffer())
+    var fflateDocx = require(path.join(__dirname, '..', 'node_modules', 'fflate'))
+    var docxXml = ''
+    var headerXml = ''
+    try {
+      var uzip = fflateDocx.unzipSync(docxBuf)
+      docxXml = Buffer.from(uzip['word/document.xml'] || []).toString('utf8')
+      headerXml = Object.keys(uzip).filter(function(k) { return /word\/header.*\.xml$/.test(k) }).map(function(k) { return Buffer.from(uzip[k]).toString('utf8') }).join('')
+    } catch(e) {}
+    ok('downloaded .docx binary syncs edited content', docxXml.indexOf('Playwright E2E editing session') >= 0)
+    ok('downloaded .docx binary syncs header xml', headerXml.indexOf('PT Acme Indonesia') >= 0)
+    ok('downloaded .docx binary syncs wrapped image wrapSquare', docxXml.indexOf('wrapSquare') >= 0)
+
     console.log('== DOCS: pin/unpin ==')
-    await page.keyboard.press('Escape')
-    await page.waitForSelector('input[placeholder="Document title"]', { state: 'detached' })
+    await page.click('button[aria-label="Kembali ke daftar dokumen"]')
+    await page.waitForURL(/\/docs$/, { timeout: 15000 })
+    row = page.locator('div.group', { hasText: newTitle }).first()
+    await row.waitFor()
     await row.hover()
     await row.locator('[title="Pin"]').click()
     await row.locator('text=Pinned').first().waitFor()
@@ -192,8 +317,8 @@ async function main() {
       return el && el.textContent.indexOf('real uploaded file') >= 0
     }, undefined, { timeout: 15000 })
     ok('mammoth conversion renders uploaded content in editor', true)
-    await page.keyboard.press('Escape')
-    await page.waitForSelector('input[placeholder="Document title"]', { state: 'detached' })
+    await page.click('button[aria-label="Kembali ke daftar dokumen"]')
+    await page.waitForURL(/\/docs$/, { timeout: 15000 })
 
     console.log('== DOCS: rich docx preview ==')
     await page.setInputFiles('input[type="file"]', richPath)
@@ -212,8 +337,12 @@ async function main() {
     var richText = await page.locator('.ProseMirror').innerText()
     ok('rich docx renders heading', richText.indexOf('Rich Heading') >= 0)
     ok('rich docx renders bold/italic text', richText.indexOf('Bold text') >= 0)
-    await page.keyboard.press('Escape')
-    await page.waitForSelector('input[placeholder="Document title"]', { state: 'detached' })
+    var hasUploadedHeader = await page.locator('text=Corporate Header E2E').first().isVisible().catch(function() { return false })
+    var hasUploadedFooter = await page.locator('text=Confidential Footer E2E').first().isVisible().catch(function() { return false })
+    ok('uploaded .docx header renders in editor', hasUploadedHeader)
+    ok('uploaded .docx footer renders in editor', hasUploadedFooter)
+    await page.click('button[aria-label="Kembali ke daftar dokumen"]')
+    await page.waitForURL(/\/docs$/, { timeout: 15000 })
 
     console.log('== DOCS: xlsx via Univer ==')
     await page.setInputFiles('input[type="file"]', blankXlsxPath)
@@ -249,7 +378,7 @@ async function main() {
     })
     ok('programmatic cell edit sets A1=42', cellEditResult.ok, JSON.stringify(cellEditResult))
 
-    await page.click('button:has-text("Save Spreadsheet")')
+    await page.click('button[aria-label="Simpan dokumen"]')
     await page.waitForTimeout(4000)
 
     var freshXls = await apiGet(token, '/docs/' + xlsDoc.id)
@@ -265,8 +394,8 @@ async function main() {
     } catch(e) {}
     ok('saved workbook contains typed value 42', sheetXml.indexOf('>42<') >= 0, sheetXml.slice(0, 200))
 
-    await page.keyboard.press('Escape')
-    await page.waitForSelector('input[placeholder="Document title"]', { state: 'detached' })
+    await page.click('button[aria-label="Kembali ke daftar dokumen"]')
+    await page.waitForURL(/\/docs$/, { timeout: 15000 })
 
     console.log('== PROJECT DOCS ==')
     var projUpload = path.join(process.env.TEMP || '/tmp', 'e2e-proj-' + Date.now() + '.xlsx')
@@ -377,8 +506,8 @@ async function main() {
       await page.waitForSelector('input[placeholder="Document title"]')
       var hasDownload = await page.locator('button:has-text("Download")').count()
       ok('download button visible in editor', hasDownload > 0)
-      await page.keyboard.press('Escape')
-      await page.waitForSelector('input[placeholder="Document title"]', { state: 'detached' })
+      await page.click('button[aria-label="Kembali ke daftar dokumen"]')
+      await page.waitForURL(/\/docs$/, { timeout: 15000 })
     } else {
       ok('download button visible in editor', false, 'no upload doc found')
     }

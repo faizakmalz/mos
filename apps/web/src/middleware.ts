@@ -3,17 +3,15 @@ import type { NextRequest } from 'next/server'
 
 /**
  * Route protection middleware.
- * Per docs: Protected Route — user must be authenticated to access app routes.
  *
- * Public routes: /login, /register, /api/*
- * Protected routes: everything else
- *
- * Token validation against the API happens in Phase 1.
- * This middleware checks for the presence of the access token cookie.
+ * Auth pages redirect already-signed-in users to /dashboard.
+ * Other public routes (such as /invite/[token]) stay reachable both before
+ * and after authentication so invite acceptance completes cleanly.
  */
-
-const PUBLIC_ROUTES = ['/login', '/register']
-const AUTH_COOKIE = 'mos_access_token'
+const AUTH_PAGES = ['/login', '/register', '/forgot-password', '/reset-password']
+const PUBLIC_ROUTES = [...AUTH_PAGES, '/invite', '/portal', '/privacy']
+const ACCESS_COOKIE = 'mos_access_token'
+const REFRESH_COOKIE = 'mos_refresh_token'
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl
@@ -29,18 +27,21 @@ export function middleware(request: NextRequest) {
   }
 
   const isPublicRoute = PUBLIC_ROUTES.some((route) => pathname.startsWith(route))
-  const accessToken = request.cookies.get(AUTH_COOKIE)?.value
+  const isAuthPage = AUTH_PAGES.some((route) => pathname.startsWith(route))
+  const hasSessionCookie = Boolean(
+    request.cookies.get(ACCESS_COOKIE)?.value || request.cookies.get(REFRESH_COOKIE)?.value,
+  )
 
   // Redirect unauthenticated users from protected routes to login
-  if (!isPublicRoute && !accessToken) {
+  if (!isPublicRoute && !hasSessionCookie) {
     const loginUrl = new URL('/login', request.url)
     loginUrl.searchParams.set('callbackUrl', pathname)
     return NextResponse.redirect(loginUrl)
   }
 
-  // Redirect authenticated users away from auth pages
-  if (isPublicRoute && accessToken) {
-    return NextResponse.redirect(new URL('/dashboard', request.url))
+  // Redirect authenticated users away from auth pages (but NOT /invite)
+  if (isAuthPage && hasSessionCookie) {
+    return NextResponse.redirect(new URL('/home', request.url))
   }
 
   return NextResponse.next()

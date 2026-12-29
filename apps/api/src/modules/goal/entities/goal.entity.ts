@@ -31,4 +31,7 @@ export class GoalEntity extends WorkspaceScopedEntity {
   @Column({ name: 'parent_goal_id', type: 'uuid', nullable: true })
   @Index()
   parentGoalId: string | null
+
+  @Column({ name: 'metric_source', type: 'varchar', length: 32, default: 'manual' })
+  metricSource: string
 }

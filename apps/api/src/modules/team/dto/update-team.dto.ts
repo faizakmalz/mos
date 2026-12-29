@@ -17,6 +17,11 @@ export class UpdateTeamDto {
   @IsUUID()
   organizationId?: string
 
+  @ApiPropertyOptional({ nullable: true, description: 'Optional parent team/division for multi-level hierarchy' })
+  @IsOptional()
+  @IsUUID()
+  parentId?: string | null
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsUUID()

@@ -1,6 +1,29 @@
-import { IsString, IsNotEmpty, IsIn, IsOptional, IsArray, ValidateNested, IsBoolean, IsInt } from 'class-validator'
+import {
+  IsString,
+  IsNotEmpty,
+  IsIn,
+  IsOptional,
+  IsArray,
+  ValidateNested,
+  IsBoolean,
+  IsInt,
+  IsUUID,
+} from 'class-validator'
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 import { Type } from 'class-transformer'
+import { TASK_STATUSES } from '../../task/dto/update-task-status.dto'
+
+export const WORKFLOW_NOTIFY_TARGETS = [
+  'none',
+  'project_owner',
+  'team_lead',
+  'reviewer',
+  'assignee',
+  'member',
+  'role',
+] as const
+
+export const WORKFLOW_AUTO_REVIEWERS = ['none', 'team_lead', 'project_owner'] as const
 
 export class WorkflowStateInputDto {
   @ApiProperty()
@@ -26,6 +49,31 @@ export class WorkflowStateInputDto {
   @IsOptional()
   @IsBoolean()
   isFinal?: boolean
+
+  @ApiPropertyOptional({ enum: TASK_STATUSES })
+  @IsOptional()
+  @IsIn(TASK_STATUSES)
+  statusCategory?: string
+
+  @ApiPropertyOptional({ enum: WORKFLOW_NOTIFY_TARGETS })
+  @IsOptional()
+  @IsIn(WORKFLOW_NOTIFY_TARGETS)
+  notifyTargetType?: string
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @IsUUID()
+  notifyMemberId?: string | null
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @IsUUID()
+  notifyRoleId?: string | null
+
+  @ApiPropertyOptional({ enum: WORKFLOW_AUTO_REVIEWERS })
+  @IsOptional()
+  @IsIn(WORKFLOW_AUTO_REVIEWERS)
+  autoAssignReviewer?: string
 }
 
 /**

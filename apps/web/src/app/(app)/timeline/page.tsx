@@ -46,6 +46,7 @@ export default function TimelinePage() {
   const [statusFilter, setStatusFilter] = useState('')
   const [view, setView] = useState<'list' | 'calendar'>('list')
   const [openTask, setOpenTask] = useState<{ taskId: string; projectId: string } | null>(null)
+  const [taskDirty, setTaskDirty] = useState(false)
   const { data: events, isLoading } = useTimelineEvents(statusFilter ? { status: statusFilter } : undefined)
   const { data: allTasks } = useAllTasks()
   const create = useCreateTimelineEvent()
@@ -148,8 +149,23 @@ export default function TimelinePage() {
         />
       )}
 
-      <Sheet open={!!openTask} onClose={() => setOpenTask(null)} title="Task Detail" size="lg">
-        {openTask && <TaskDetail taskId={openTask.taskId} projectId={openTask.projectId} />}
+      <Sheet
+        open={!!openTask}
+        onClose={() => setOpenTask(null)}
+        title="Detail Tugas"
+        size="lg"
+        hasUnsavedChanges={taskDirty}
+      >
+        {openTask && (
+          <TaskDetail
+            taskId={openTask.taskId}
+            projectId={openTask.projectId}
+            returnTo="/timeline"
+            showFullLink
+            onClose={() => setOpenTask(null)}
+            onDirtyChange={setTaskDirty}
+          />
+        )}
       </Sheet>
     </div>
   )

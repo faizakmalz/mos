@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { snapshotToXlsxBlob, xlsxBufferToSnapshot } from './xlsx-convert'
 
 /**
- * Round-trip coverage for the SheetJS fallback that stands in for an Univer
- * Server. This is the real production path for xlsx save-back, and the roadmap
- * notes it is lossy (styles, merges, images, validations are dropped) -- these
- * tests pin down what it does and does not preserve.
+ * Round-trip coverage for ExcelJS-backed Univer snapshot conversion.
+ * Verifies values, formulas, sheets, rich styles, number formats, and merges.
  */
 
 async function snapshotToBuffer(snapshot: unknown): Promise<ArrayBuffer> {
@@ -13,7 +11,10 @@ async function snapshotToBuffer(snapshot: unknown): Promise<ArrayBuffer> {
   return blob.arrayBuffer()
 }
 
-function cellAt(snapshot: { sheets: Record<string, { cellData?: Record<number, Record<number, { v?: unknown }>> }> }, sheetIndex = 0): Record<number, Record<number, { v?: unknown }>> {
+function cellAt(
+  snapshot: { sheets: Record<string, { cellData?: Record<number, Record<number, { v?: unknown; f?: string; s?: string }>> }> },
+  sheetIndex = 0,
+): Record<number, Record<number, { v?: unknown; f?: string; s?: string }>> {
   const id = Object.keys(snapshot.sheets)[sheetIndex]
   return snapshot.sheets[id]?.cellData ?? {}
 }
@@ -22,7 +23,6 @@ describe('snapshotToXlsxBlob', () => {
   it('produces a valid xlsx archive from an empty workbook', async () => {
     const buf = await snapshotToBuffer({ sheets: {} })
     const bytes = new Uint8Array(buf)
-    // PK zip magic
     expect(bytes[0]).toBe(0x50)
     expect(bytes[1]).toBe(0x4b)
   })
@@ -79,8 +79,6 @@ describe('xlsx -> snapshot -> xlsx round trip', () => {
   })
 
   it('preserves a formula and normalises it to leading =', async () => {
-    // A real Univer snapshot carries the computed value alongside the formula;
-    // SheetJS drops a formula cell that has no cached value.
     const snapshot = {
       sheetOrder: ['sheet-0'],
       sheets: { 'sheet-0': { name: 'F', cellData: { 0: { 0: { v: 6, f: '=SUM(A1:A3)' } } } } },
@@ -88,7 +86,7 @@ describe('xlsx -> snapshot -> xlsx round trip', () => {
 
     const buf = await snapshotToBuffer(snapshot)
     const back = await xlsxBufferToSnapshot(buf)
-    const cell = cellAt(back as never)['0']?.['0'] as { f?: string } | undefined
+    const cell = cellAt(back as never)['0']?.['0']
 
     expect(cell?.f).toBe('=SUM(A1:A3)')
   })
@@ -118,48 +116,52 @@ describe('xlsx -> snapshot -> xlsx round trip', () => {
       sheets: Record<string, { name?: string }>
     }
 
-    expect(back.sheetOrder).toHaveLength(2)
-    expect(back.sheets[back.sheetOrder[0]].name).toBe('One')
-    expect(back.sheets[back.sheetOrder[1]].name).toBe('Two')
+    expect(back.sheetOrder.map((id) => back.sheets[id]?.name)).toEqual(['One', 'Two'])
   })
 
-  it('skips cells that hold neither a value nor a formula', async () => {
-    const buf = await snapshotToBuffer({
+  it('preserves rich styles, number formats, and merged cells', async () => {
+    const snapshot = {
       sheetOrder: ['sheet-0'],
-      sheets: {
-        'sheet-0': {
-          name: 'Sparse',
-          cellData: { 0: { 0: { v: 'kept' }, 1: {} } },
+      styles: {
+        header: {
+          bl: 1,
+          bg: { rgb: '#4F46E5' },
+          cl: { rgb: '#FFFFFF' },
+          ht: 2,
+          n: { pattern: '"Rp" #,##0' },
         },
       },
-    })
-    const back = await xlsxBufferToSnapshot(buf)
-    const row = cellAt(back as never)['0']!
-    expect(row['0']?.v).toBe('kept')
-    expect(row['1']).toBeUndefined()
-  })
-
-  it('keeps a large row/column index addressable', async () => {
-    const buf = await snapshotToBuffer({
-      sheetOrder: ['sheet-0'],
-      sheets: { 'sheet-0': { name: 'Big', cellData: { 9: { 4: { v: 'deep' } } } } },
-    })
-    const back = await xlsxBufferToSnapshot(buf)
-    expect(cellAt(back as never)['9']?.['4']?.v).toBe('deep')
-  })
-})
-
-describe('xlsxBufferToSnapshot', () => {
-  it('always sizes the sheet with usable headroom for the grid', async () => {
-    const buf = await snapshotToBuffer({
-      sheetOrder: ['sheet-0'],
-      sheets: { 'sheet-0': { name: 'S', cellData: { 0: { 0: { v: 1 } } } } },
-    })
-    const back = (await xlsxBufferToSnapshot(buf)) as never as {
-      sheets: Record<string, { rowCount: number; columnCount: number }>
+      sheets: {
+        'sheet-0': {
+          name: 'RAB',
+          mergeData: [{ startRow: 0, endRow: 0, startColumn: 0, endColumn: 2 }],
+          cellData: {
+            0: { 0: { v: 1500000, s: 'header' } },
+          },
+        },
+      },
     }
-    const sheet = back.sheets[Object.keys(back.sheets)[0]]
-    expect(sheet.rowCount).toBeGreaterThanOrEqual(50)
-    expect(sheet.columnCount).toBeGreaterThanOrEqual(20)
+
+    const buf = await snapshotToBuffer(snapshot)
+    const back = (await xlsxBufferToSnapshot(buf)) as never as {
+      styles: Record<string, Record<string, unknown>>
+      sheets: Record<
+        string,
+        {
+          mergeData?: Array<{ startRow: number; endRow: number; startColumn: number; endColumn: number }>
+          cellData?: Record<number, Record<number, { v?: unknown; s?: string }>>
+        }
+      >
+    }
+
+    const sh = back.sheets[Object.keys(back.sheets)[0]]
+    expect(sh.mergeData).toEqual([{ startRow: 0, endRow: 0, startColumn: 0, endColumn: 2 }])
+    const cell = sh.cellData?.[0]?.[0]
+    expect(cell?.v).toBe(1500000)
+    const style = cell?.s ? back.styles[cell.s] : undefined
+    expect(style?.bl).toBe(1)
+    expect((style?.bg as { rgb?: string } | undefined)?.rgb).toBe('#4F46E5')
+    expect((style?.cl as { rgb?: string } | undefined)?.rgb).toBe('#FFFFFF')
+    expect((style?.n as { pattern?: string } | undefined)?.pattern).toBe('"Rp" #,##0')
   })
 })

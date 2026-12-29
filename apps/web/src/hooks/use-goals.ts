@@ -34,6 +34,7 @@ export function useCreateGoal() {
       target?: number
       dueDate?: string
       parentGoalId?: string
+      metricSource?: import('@/lib/api/goals').GoalMetricSource
     }) => goalsApi.create(data).then((r) => r.data.data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: goalKeys.all }),
   })

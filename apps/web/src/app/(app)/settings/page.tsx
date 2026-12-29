@@ -4,6 +4,7 @@ import { useMe, useUpdateProfile } from '@/hooks/use-auth'
 import { useWorkspaceStore } from '@/stores/workspace.store'
 import {
   useWorkspaceSettings,
+  useWorkspaceUsage,
   useUpdateWorkspaceSettings,
   useWorkspace,
   useUpdateWorkspace,
@@ -176,6 +177,7 @@ function WorkspaceSection() {
   const currentWorkspace = useWorkspaceStore((s) => s.currentWorkspace)
   const { data: workspace } = useWorkspace(currentWorkspace?.id ?? '')
   const { data: settings } = useWorkspaceSettings(currentWorkspace?.id ?? '')
+  const { data: usageData } = useWorkspaceUsage(currentWorkspace?.id ?? '')
   const updateWorkspace = useUpdateWorkspace(currentWorkspace?.id ?? '')
   const updateSettings = useUpdateWorkspaceSettings(currentWorkspace?.id ?? '')
   const { isAdmin, isLoading: checkingAdmin } = useIsWorkspaceAdmin()
@@ -277,6 +279,52 @@ function WorkspaceSection() {
           <Button onClick={save} isLoading={busy} disabled={!isAdmin}>Save Settings</Button>
           <SaveIndicator saved={saved} />
         </div>
+
+        {usageData && (
+          <div className="rounded-lg border bg-muted/30 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-semibold">
+                  Paket &amp; Kuota Workspace ({usageData.planLabel})
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {usageData.monthlyPriceIdr > 0
+                    ? `Rp ${usageData.monthlyPriceIdr.toLocaleString('id-ID')} / bulan`
+                    : 'Paket gratis aktif'}
+                </p>
+              </div>
+              <span className="rounded-full border bg-background px-2.5 py-0.5 text-xs font-medium capitalize">
+                {usageData.plan}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs">
+              <div className="rounded-md border bg-background p-2.5">
+                <p className="text-muted-foreground">Anggota Aktif</p>
+                <p className="mt-0.5 text-sm font-semibold tabular-nums">
+                  {usageData.usage.activeMembers} / {usageData.limits.maxMembers}
+                </p>
+              </div>
+              <div className="rounded-md border bg-background p-2.5">
+                <p className="text-muted-foreground">Proyek Aktif</p>
+                <p className="mt-0.5 text-sm font-semibold tabular-nums">
+                  {usageData.usage.activeProjects} /{' '}
+                  {usageData.limits.maxActiveProjects ?? 'Unlimited'}
+                </p>
+              </div>
+              <div className="rounded-md border bg-background p-2.5">
+                <p className="text-muted-foreground">Kapasitas Storage</p>
+                <p className="mt-0.5 text-sm font-semibold tabular-nums">
+                  {usageData.limits.storageLimitGb} GB
+                </p>
+              </div>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Butuh kapasitas lebih besar? Upgrade paket Studio atau Business melalui{' '}
+              <span className="font-medium text-foreground">QRIS / Transfer Invoice Manual</span>{' '}
+              dengan menghubungi tim dukungan kami.
+            </p>
+          </div>
+        )}
       </CardContent>
     </Card>
   )
@@ -300,31 +348,33 @@ function ModulesSection() {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Modules</CardTitle>
-        <CardDescription>
-          Hide optional modules from the sidebar
-          {!isAdmin && !checkingAdmin && (
-            <span className="mt-1 block text-sm text-muted-foreground">You need admin access to change these.</span>
-          )}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-1">
-        {OPTIONAL_MODULE_KEYS.map((key) => {
-          const enabled = isModuleEnabled(disabled, key)
-          return (
-            <div key={key} className="flex items-center justify-between border-b py-3 last:border-0">
-              <div>
-                <p className="text-sm font-medium">{OPTIONAL_MODULE_LABELS[key]}</p>
-                <p className="text-sm text-muted-foreground">{enabled ? 'Visible in sidebar' : 'Hidden from sidebar'}</p>
+    <div className="space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle>Modul</CardTitle>
+          <CardDescription>
+            Sembunyikan atau tampilkan fitur opsional di sidebar
+            {!isAdmin && !checkingAdmin && (
+              <span className="mt-1 block text-sm text-muted-foreground">Hanya admin yang dapat mengubah pengaturan ini.</span>
+            )}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-1">
+          {OPTIONAL_MODULE_KEYS.map((key) => {
+            const enabled = isModuleEnabled(disabled, key)
+            return (
+              <div key={key} className="flex items-center justify-between border-b py-3 last:border-0">
+                <div>
+                  <p className="text-sm font-medium">{OPTIONAL_MODULE_LABELS[key]}</p>
+                  <p className="text-sm text-muted-foreground">{enabled ? 'Tampil di sidebar' : 'Disembunyikan'}</p>
+                </div>
+                <Switch checked={enabled} onCheckedChange={() => toggle(key)} disabled={!isAdmin} />
               </div>
-              <Switch checked={enabled} onCheckedChange={() => toggle(key)} disabled={!isAdmin} />
-            </div>
-          )
-        })}
-      </CardContent>
-    </Card>
+            )
+          })}
+        </CardContent>
+      </Card>
+    </div>
   )
 }
 

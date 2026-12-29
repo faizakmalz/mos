@@ -1,5 +1,5 @@
 'use client'
-import { useParams } from 'next/navigation'
+import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { ArrowLeft, LayoutGrid } from 'lucide-react'
 import { useProject } from '@/hooks/use-projects'
@@ -9,6 +9,7 @@ import { TaskDetail } from '@/components/tasks/task-detail'
 
 export default function TaskDetailPage() {
   const params = useParams<{ id: string; taskId: string }>()
+  const router = useRouter()
   const projectId = params.id
   const taskId = params.taskId
 
@@ -28,7 +29,11 @@ export default function TaskDetailPage() {
         </div>
       </div>
 
-      <TaskDetail taskId={taskId} projectId={projectId} />
+      <TaskDetail
+        taskId={taskId}
+        projectId={projectId}
+        onClose={() => router.push(`/projects/${projectId}`)}
+      />
 
       <div className="flex justify-center">
         <Link href={`/projects/${projectId}`}>

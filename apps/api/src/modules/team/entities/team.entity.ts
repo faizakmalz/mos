@@ -13,6 +13,10 @@ export class TeamEntity extends WorkspaceScopedEntity {
   @Index()
   organizationId: string | null
 
+  @Column({ name: 'parent_id', type: 'uuid', nullable: true })
+  @Index()
+  parentId: string | null
+
   @Column({ name: 'lead_member_id', type: 'uuid', nullable: true })
   leadMemberId: string | null
 

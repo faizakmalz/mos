@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
-import { writeTokens, browserClearAuth } from '@/lib/api/client'
+import { browserClearAuth } from '@/lib/api/client'
 
 export interface AuthUser {
   id: string
@@ -11,39 +11,31 @@ export interface AuthUser {
 
 interface AuthState {
   user: AuthUser | null
-  accessToken: string | null
-  refreshToken: string | null
   isAuthenticated: boolean
 
   // Actions
-  setTokens: (accessToken: string, refreshToken: string) => void
+  setAuthenticated: (isAuthenticated: boolean) => void
   setUser: (user: AuthUser) => void
   logout: () => void
 }
 
 /**
- * Auth store — persisted to localStorage.
- * Tokens are written to BOTH Zustand state + localStorage + cookies.
- * Cookie presence is REQUIRED by Next.js middleware (see middleware.ts).
+ * Auth store — persists only non-sensitive profile summary to localStorage.
+ * Access & refresh JWTs live strictly in httpOnly cookies set by the API.
  */
 export const useAuthStore = create<AuthState>()(
   persist(
     (set) => ({
       user: null,
-      accessToken: null,
-      refreshToken: null,
       isAuthenticated: false,
 
-      setTokens: (accessToken, refreshToken) => {
-        writeTokens({ accessToken, refreshToken })
-        set({ accessToken, refreshToken, isAuthenticated: true })
-      },
+      setAuthenticated: (isAuthenticated) => set({ isAuthenticated }),
 
       setUser: (user) => set({ user }),
 
       logout: () => {
         browserClearAuth()
-        set({ user: null, accessToken: null, refreshToken: null, isAuthenticated: false })
+        set({ user: null, isAuthenticated: false })
       },
     }),
     {

@@ -20,6 +20,8 @@ export function useDoc(id: string) {
     queryKey: docKeys.detail(id),
     queryFn: () => docsApi.get(id).then((r) => r.data.data),
     enabled: !!id,
+    refetchOnWindowFocus: false,
+    staleTime: 30_000,
   })
 }
 
@@ -69,9 +71,9 @@ export function useUpdateDoc(id: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (data: Parameters<typeof docsApi.update>[1]) => docsApi.update(id, data).then((r) => r.data.data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: docKeys.detail(id) })
-      queryClient.invalidateQueries({ queryKey: docKeys.all })
+    onSuccess: (updated) => {
+      queryClient.setQueryData(docKeys.detail(id), updated)
+      queryClient.invalidateQueries({ queryKey: ['docs', 'list'] })
     },
   })
 }
@@ -80,9 +82,9 @@ export function useSaveDocFile(id: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (file: File) => docsApi.saveFile(id, file).then((r) => r.data.data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: docKeys.detail(id) })
-      queryClient.invalidateQueries({ queryKey: docKeys.all })
+    onSuccess: (updated) => {
+      queryClient.setQueryData(docKeys.detail(id), updated)
+      queryClient.invalidateQueries({ queryKey: ['docs', 'list'] })
     },
   })
 }

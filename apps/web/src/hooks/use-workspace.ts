@@ -9,6 +9,7 @@ export const workspaceKeys = {
   detail: (id: string) => ['workspaces', id] as const,
   settings: (id: string) => ['workspaces', id, 'settings'] as const,
   members: (id: string) => ['workspaces', id, 'members'] as const,
+  usage: (id: string) => ['workspaces', id, 'usage'] as const,
 }
 
 export function useWorkspaces() {
@@ -42,6 +43,14 @@ export function useWorkspaceMembers(id: string) {
   })
 }
 
+export function useWorkspaceUsage(id: string) {
+  return useQuery({
+    queryKey: workspaceKeys.usage(id),
+    queryFn: () => workspaceApi.getUsage(id).then((r) => r.data.data),
+    enabled: !!id,
+  })
+}
+
 export function useCreateWorkspace() {
   const queryClient = useQueryClient()
   const { setCurrentWorkspace } = useWorkspaceStore()
@@ -58,8 +67,9 @@ export function useCreateWorkspace() {
         slug: workspace.slug,
         logoUrl: workspace.logoUrl,
         plan: workspace.plan,
+        industry: workspace.industry,
       })
-      router.push('/dashboard')
+      router.push('/home')
     },
   })
 }

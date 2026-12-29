@@ -1,4 +1,5 @@
 import { NestFactory } from '@nestjs/core'
+import { NestExpressApplication } from '@nestjs/platform-express'
 import { ValidationPipe, VersioningType } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger'
@@ -9,9 +10,13 @@ import { TransformInterceptor } from './common/interceptors/transform.intercepto
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor'
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger: ['error', 'warn', 'log', 'debug'],
   })
+
+  // Trust the first proxy hop (Next.js rewrite / reverse proxy) so rate
+  // limiting and logging see the real client IP without allowing header spoofing.
+  app.set('trust proxy', 1)
 
   const configService = app.get(ConfigService)
   const port = configService.get<number>('PORT', 8000)

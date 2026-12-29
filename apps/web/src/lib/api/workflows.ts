@@ -1,12 +1,28 @@
 import { apiClient } from './client'
 import type { ApiSuccessResponse } from './types'
 
+export type WorkflowNotifyTarget =
+  | 'none'
+  | 'project_owner'
+  | 'team_lead'
+  | 'reviewer'
+  | 'assignee'
+  | 'member'
+  | 'role'
+
+export type WorkflowAutoReviewer = 'none' | 'team_lead' | 'project_owner'
+
 export interface WorkflowState {
   id: string
   workspaceId: string
   workflowId: string
   name: string
   color: string | null
+  statusCategory?: string | null
+  notifyTargetType?: WorkflowNotifyTarget | null
+  notifyMemberId?: string | null
+  notifyRoleId?: string | null
+  autoAssignReviewer?: WorkflowAutoReviewer | null
   position: number
   isInitial: boolean
   isFinal: boolean
@@ -40,6 +56,11 @@ export interface Workflow {
 export interface WorkflowStateInput {
   name: string
   color?: string
+  statusCategory?: string
+  notifyTargetType?: WorkflowNotifyTarget
+  notifyMemberId?: string | null
+  notifyRoleId?: string | null
+  autoAssignReviewer?: WorkflowAutoReviewer
   position: number
   isInitial?: boolean
   isFinal?: boolean
@@ -74,6 +95,16 @@ export const workflowsApi = {
     data: Partial<WorkflowStateInput> & { name: string },
   ) =>
     apiClient.post<ApiSuccessResponse<WorkflowState>>(`/workflows/${id}/states`, data),
+
+  updateState: (
+    id: string,
+    stateId: string,
+    data: Partial<WorkflowStateInput>,
+  ) =>
+    apiClient.patch<ApiSuccessResponse<WorkflowState>>(
+      `/workflows/${id}/states/${stateId}`,
+      data,
+    ),
 
   addTransition: (
     id: string,

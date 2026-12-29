@@ -1,5 +1,19 @@
 import type { LucideIcon } from 'lucide-react'
-import { LayoutDashboard, FolderKanban, Users, CalendarDays, Shield, Building2, Target, Zap, Bot, NotebookPen, FileText } from 'lucide-react'
+import {
+  LayoutDashboard,
+  CheckSquare,
+  FolderKanban,
+  Users,
+  CalendarDays,
+  Shield,
+  Building2,
+  Target,
+  Zap,
+  Bot,
+  NotebookPen,
+  FileText,
+  Wallet,
+} from 'lucide-react'
 
 export type OptionalModuleKey =
   | 'teams'
@@ -9,42 +23,42 @@ export type OptionalModuleKey =
   | 'ai'
   | 'notes'
   | 'docs'
+  | 'finance'
 
 export interface NavItem {
   href: string
   icon: LucideIcon
   label: string
   key: string
+  /** If set, item is visible only when caller holds at least one of these permissions. */
+  requiredPermissions?: string[]
 }
 
+/** Core navigation menus aligned with operational task visibility. */
 export const CORE_NAV: NavItem[] = [
-  { href: '/dashboard', icon: LayoutDashboard, label: 'Dashboard', key: 'dashboard' },
-  { href: '/projects', icon: FolderKanban, label: 'Projects', key: 'projects' },
-  { href: '/members', icon: Users, label: 'Members', key: 'members' },
-  { href: '/people', icon: Users, label: 'People', key: 'people' },
-  { href: '/timeline', icon: CalendarDays, label: 'Timeline', key: 'timeline' },
-  { href: '/roles', icon: Shield, label: 'Roles', key: 'roles' },
+  { href: '/dashboard', icon: LayoutDashboard, label: 'Ringkasan', key: 'dashboard', requiredPermissions: ['dashboard.read'] },
+  { href: '/tasks', icon: CheckSquare, label: 'Tugas', key: 'tasks', requiredPermissions: ['task.read'] },
+  { href: '/projects', icon: FolderKanban, label: 'Proyek', key: 'projects', requiredPermissions: ['project.read'] },
+  { href: '/finance', icon: Wallet, label: 'Keuangan & RAB', key: 'finance', requiredPermissions: ['project.update'] },
+  { href: '/timeline', icon: CalendarDays, label: 'Jadwal', key: 'timeline', requiredPermissions: ['timeline.read'] },
+  { href: '/docs', icon: FileText, label: 'Dokumen', key: 'docs', requiredPermissions: ['docs.read'] },
+  { href: '/members', icon: Users, label: 'Tim', key: 'members', requiredPermissions: ['member.read'] },
 ]
 
 export const OPTIONAL_NAV: NavItem[] = [
-  { href: '/teams', icon: Building2, label: 'Teams', key: 'teams' },
-  { href: '/goals', icon: Target, label: 'Goals', key: 'goals' },
-  { href: '/organization', icon: Building2, label: 'Organization', key: 'organization' },
-  { href: '/workflows', icon: Zap, label: 'Workflows', key: 'workflows' },
-  { href: '/ai', icon: Bot, label: 'AI Assistant', key: 'ai' },
-  { href: '/notes', icon: NotebookPen, label: 'Notes', key: 'notes' },
-  { href: '/docs', icon: FileText, label: 'Docs', key: 'docs' },
+  { href: '/notes', icon: NotebookPen, label: 'Catatan', key: 'notes', requiredPermissions: ['note.read'] },
+  { href: '/ai', icon: Bot, label: 'Asisten AI', key: 'ai', requiredPermissions: ['ai.read'] },
+  { href: '/teams', icon: Building2, label: 'Divisi', key: 'teams', requiredPermissions: ['team.read'] },
+  { href: '/goals', icon: Target, label: 'Target', key: 'goals', requiredPermissions: ['goal.read'] },
+  { href: '/workflows', icon: Zap, label: 'Alur Kerja', key: 'workflows', requiredPermissions: ['workflow.create', 'workflow.update'] },
 ] satisfies NavItem[]
+
+export const ADMIN_NAV: NavItem[] = [
+  { href: '/roles', icon: Shield, label: 'Peran & Akses', key: 'roles', requiredPermissions: ['role.create', 'role.update', 'member.role_assign'] },
+]
 
 export const OPTIONAL_MODULE_KEYS = OPTIONAL_NAV.map((n) => n.key) as OptionalModuleKey[]
 
-/**
- * Personal scopes. These were unreachable: /notes/personal and /docs/personal
- * existed as routes but nothing linked to them, so archived and personal items
- * could only be reached by typing the URL.
- *
- * `module` ties each entry to the same enable/disable flag as its parent module.
- */
 export interface PersonalNavItem {
   href: string
   icon: LucideIcon
@@ -53,15 +67,13 @@ export interface PersonalNavItem {
 }
 
 export const PERSONAL_NAV: PersonalNavItem[] = [
-  { href: '/notes/personal', icon: NotebookPen, label: 'My Notes', module: 'notes' },
-  { href: '/docs/personal', icon: FileText, label: 'My Docs', module: 'docs' },
+  { href: '/docs/personal', icon: FileText, label: 'Dokumen Saya', module: 'docs' },
+  { href: '/notes/personal', icon: NotebookPen, label: 'Catatan Saya', module: 'notes' },
 ]
 
 /**
  * Picks the nav entry that best matches a pathname.
- *
- * A plain `startsWith` marks both /notes and /notes/personal active at once, so
- * the longest matching href wins and the sub-route wins over its parent.
+ * Longest matching href wins so /docs/personal highlights only itself.
  */
 export function bestMatchHref(pathname: string, hrefs: string[]): string | null {
   let best: string | null = null
@@ -75,13 +87,14 @@ export function bestMatchHref(pathname: string, hrefs: string[]): string | null 
 }
 
 export const OPTIONAL_MODULE_LABELS: Record<OptionalModuleKey, string> = {
-  teams: 'Teams',
-  goals: 'Goals',
-  organization: 'Organization',
-  workflows: 'Workflows',
-  ai: 'AI Assistant',
-  notes: 'Notes',
-  docs: 'Docs',
+  teams: 'Divisi',
+  goals: 'Target',
+  organization: 'Organisasi',
+  workflows: 'Alur Kerja',
+  ai: 'Asisten AI',
+  notes: 'Catatan',
+  docs: 'Dokumen',
+  finance: 'Keuangan & RAB',
 }
 
 /** enabledModules is a list of DISABLED module keys; [] means all enabled. */

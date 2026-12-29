@@ -7,7 +7,9 @@ import {
   Param,
   Body,
   ParseUUIDPipe,
+  Req,
 } from '@nestjs/common'
+import type { Request } from 'express'
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiHeader } from '@nestjs/swagger'
 import { MemberService } from './member.service'
 import { InviteMemberDto } from './dto/invite-member.dto'
@@ -26,6 +28,19 @@ import { successResponse } from '../../common/responses/response.helper'
 @Controller('members')
 export class MemberController {
   constructor(private readonly memberService: MemberService) {}
+
+  @Get('me')
+  @ApiOperation({ summary: 'Get current caller member context, roles, and effective permissions' })
+  async getMyContext(@Req() req: Request, @WorkspaceId() workspaceId: string) {
+    const memberId = req.memberContext?.memberId ?? null
+    const roles = memberId ? await this.memberService.getMemberRoles(memberId, workspaceId) : []
+    return successResponse({
+      memberId,
+      status: req.memberContext?.member?.status ?? 'active',
+      permissions: req.userPermissions ?? [],
+      roles: roles.map((r) => ({ id: r.id, name: r.name, isSystem: r.isSystem })),
+    })
+  }
 
   @Post('invite')
   @RequirePermissions(PERMISSIONS.member.invite)
@@ -48,6 +63,22 @@ export class MemberController {
   ) {
     const member = await this.memberService.acceptInvitation(dto.token, userId)
     return successResponse(member, 'Invitation accepted')
+  }
+
+  @Get('my-invitations')
+  @NoWorkspaceRequired()
+  @ApiOperation({ summary: 'List pending workspace invitations for current user email' })
+  async getMyPendingInvitations(@CurrentUser('sub') userId: string) {
+    const invitations = await this.memberService.getMyPendingInvitations(userId)
+    return successResponse(invitations)
+  }
+
+  @Get('invitations')
+  @RequirePermissions(PERMISSIONS.member.invite)
+  @ApiOperation({ summary: 'List pending invitations in current workspace' })
+  async getWorkspaceInvitations(@WorkspaceId() workspaceId: string) {
+    const invitations = await this.memberService.getWorkspaceInvitations(workspaceId)
+    return successResponse(invitations)
   }
 
   @Get()

@@ -8,6 +8,8 @@ import { ActivityModule } from '../activity/activity.module'
 import { MemberModule } from '../member/member.module'
 import { TeamModule } from '../team/team.module'
 import { WorkflowModule } from '../workflow/workflow.module'
+import { DocModule } from '../docs/doc.module'
+import { GoalModule } from '../goal/goal.module'
 
 @Module({
   imports: [
@@ -16,6 +18,8 @@ import { WorkflowModule } from '../workflow/workflow.module'
     forwardRef(() => MemberModule),
     forwardRef(() => TeamModule),
     forwardRef(() => WorkflowModule),
+    forwardRef(() => DocModule),
+    forwardRef(() => GoalModule),
   ],
   controllers: [ProjectController],
   providers: [ProjectService],

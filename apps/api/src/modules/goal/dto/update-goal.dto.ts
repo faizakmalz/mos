@@ -1,5 +1,6 @@
 import { IsString, IsOptional, IsIn, IsNumber, IsDateString, IsUUID } from 'class-validator'
 import { ApiPropertyOptional } from '@nestjs/swagger'
+import { GOAL_METRIC_SOURCES } from './create-goal.dto'
 
 export class UpdateGoalDto {
   @ApiPropertyOptional()
@@ -31,4 +32,9 @@ export class UpdateGoalDto {
   @IsOptional()
   @IsUUID()
   parentGoalId?: string
+
+  @ApiPropertyOptional({ enum: GOAL_METRIC_SOURCES })
+  @IsOptional()
+  @IsIn(GOAL_METRIC_SOURCES)
+  metricSource?: string
 }

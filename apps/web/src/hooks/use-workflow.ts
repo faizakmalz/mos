@@ -1,6 +1,6 @@
 'use client'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { workflowsApi, type Workflow } from '@/lib/api/workflows'
+import { workflowsApi, type Workflow, type WorkflowStateInput } from '@/lib/api/workflows'
 
 export const workflowKeys = {
   all: ['workflows'] as const,
@@ -55,6 +55,41 @@ export function useUpdateWorkflow(id: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (data: Partial<Workflow>) => workflowsApi.update(id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: workflowKeys.detail(id) })
+      queryClient.invalidateQueries({ queryKey: workflowKeys.all })
+    },
+  })
+}
+
+export function useAddWorkflowState(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (data: Partial<WorkflowStateInput> & { name: string }) =>
+      workflowsApi.addState(id, data).then((r) => r.data.data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: workflowKeys.detail(id) })
+      queryClient.invalidateQueries({ queryKey: workflowKeys.all })
+    },
+  })
+}
+
+export function useUpdateWorkflowState(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ stateId, data }: { stateId: string; data: Partial<WorkflowStateInput> }) =>
+      workflowsApi.updateState(id, stateId, data).then((r) => r.data.data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: workflowKeys.detail(id) })
+      queryClient.invalidateQueries({ queryKey: workflowKeys.all })
+    },
+  })
+}
+
+export function useRemoveWorkflowState(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (stateId: string) => workflowsApi.removeState(id, stateId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: workflowKeys.detail(id) })
       queryClient.invalidateQueries({ queryKey: workflowKeys.all })

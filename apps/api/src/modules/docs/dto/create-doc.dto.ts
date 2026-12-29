@@ -1,4 +1,4 @@
-import { IsString, IsNotEmpty, IsOptional, IsUUID, IsIn, IsBoolean, IsInt, Min } from 'class-validator'
+import { IsString, IsNotEmpty, IsOptional, IsUUID, IsIn, IsBoolean, IsInt, Min, IsArray } from 'class-validator'
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 import type { DocType } from '../entities/doc.entity'
 
@@ -27,4 +27,9 @@ export class CreateDocDto {
   @IsInt()
   @Min(0)
   position?: number
+
+  @ApiPropertyOptional({ isArray: true })
+  @IsOptional()
+  @IsArray()
+  content?: Record<string, unknown>[] | null
 }

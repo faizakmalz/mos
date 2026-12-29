@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 import { Repository } from 'typeorm'
 import { DashboardEntity } from './entities/dashboard.entity'
+import { computeGoalPace } from '../goal/goal.service'
 
 @Injectable()
 export class MetricsService {
@@ -24,11 +25,23 @@ export class MetricsService {
 
     const [taskStats] = await conn.query(
       `SELECT
-         COUNT(*) AS "totalTasks",
-         COUNT(*) FILTER (WHERE status = 'done') AS "completedTasks",
-         COUNT(*) FILTER (WHERE due_date < NOW() AND status != 'done') AS "overdueTasks"
-       FROM tasks
-       WHERE workspace_id = $1 AND deleted_at IS NULL`,
+         COUNT(*) FILTER (WHERE t.status != 'cancelled') AS "totalTasks",
+         COUNT(*) FILTER (
+           WHERE t.status = 'done' OR EXISTS (
+             SELECT 1 FROM workflow_states ws
+             WHERE ws.id = t.workflow_state_id AND ws.is_final = true AND ws.deleted_at IS NULL
+           )
+         ) AS "completedTasks",
+         COUNT(*) FILTER (
+           WHERE t.due_date < NOW()
+             AND t.status NOT IN ('done', 'cancelled')
+             AND NOT EXISTS (
+               SELECT 1 FROM workflow_states ws
+               WHERE ws.id = t.workflow_state_id AND ws.is_final = true AND ws.deleted_at IS NULL
+             )
+         ) AS "overdueTasks"
+       FROM tasks t
+       WHERE t.workspace_id = $1 AND t.deleted_at IS NULL`,
       [workspaceId],
     )
 
@@ -38,6 +51,33 @@ export class MetricsService {
        WHERE workspace_id = $1 AND status = 'active' AND deleted_at IS NULL`,
       [workspaceId],
     )
+
+    const goalRows = (await conn.query(
+      `SELECT status, target, current, created_at AS "createdAt", due_date AS "dueDate"
+       FROM goals
+       WHERE workspace_id = $1 AND deleted_at IS NULL AND status != 'cancelled'`,
+      [workspaceId],
+    )) as Array<{
+      status: string
+      target: number | null
+      current: number
+      createdAt: Date | string
+      dueDate: Date | string | null
+    }>
+
+    let onTrack = 0
+    let atRisk = 0
+    let behind = 0
+    let completedGoals = 0
+    let pctSum = 0
+    for (const g of goalRows) {
+      const pace = computeGoalPace(g)
+      pctSum += pace.actualPercent
+      if (pace.paceHealth === 'completed') completedGoals++
+      else if (pace.paceHealth === 'on_track') onTrack++
+      else if (pace.paceHealth === 'at_risk') atRisk++
+      else behind++
+    }
 
     const totalTasks = Number(taskStats.totalTasks)
     const completedTasks = Number(taskStats.completedTasks)
@@ -51,6 +91,14 @@ export class MetricsService {
       completionRate,
       activeMembersCount: Number(memberStats.activeMembersCount),
       overdueTasks: Number(taskStats.overdueTasks),
+      goalsSummary: {
+        total: goalRows.length,
+        completed: completedGoals,
+        onTrack,
+        atRisk,
+        behind,
+        averageProgress: goalRows.length > 0 ? Math.round(pctSum / goalRows.length) : 0,
+      },
     }
   }
 
@@ -59,11 +107,23 @@ export class MetricsService {
 
     const [taskStats] = await conn.query(
       `SELECT
-         COUNT(*) AS "totalTasks",
-         COUNT(*) FILTER (WHERE status = 'done') AS "completedTasks",
-         COUNT(*) FILTER (WHERE due_date < NOW() AND status != 'done') AS "overdueCount"
-       FROM tasks
-       WHERE project_id = $1 AND workspace_id = $2 AND deleted_at IS NULL`,
+         COUNT(*) FILTER (WHERE t.status != 'cancelled') AS "totalTasks",
+         COUNT(*) FILTER (
+           WHERE t.status = 'done' OR EXISTS (
+             SELECT 1 FROM workflow_states ws
+             WHERE ws.id = t.workflow_state_id AND ws.is_final = true AND ws.deleted_at IS NULL
+           )
+         ) AS "completedTasks",
+         COUNT(*) FILTER (
+           WHERE t.due_date < NOW()
+             AND t.status NOT IN ('done', 'cancelled')
+             AND NOT EXISTS (
+               SELECT 1 FROM workflow_states ws
+               WHERE ws.id = t.workflow_state_id AND ws.is_final = true AND ws.deleted_at IS NULL
+             )
+         ) AS "overdueCount"
+       FROM tasks t
+       WHERE t.project_id = $1 AND t.workspace_id = $2 AND t.deleted_at IS NULL`,
       [projectId, workspaceId],
     )
 
@@ -326,12 +386,12 @@ export class MetricsService {
     const memberProgress = await conn.query(
       `SELECT
          t.assignee_id AS "memberId",
-         COUNT(*) AS "totalTasks",
+         COUNT(*) FILTER (WHERE t.status != 'cancelled') AS "totalTasks",
          COUNT(*) FILTER (WHERE t.status = 'done') AS "completedTasks",
-         COUNT(*) FILTER (WHERE t.status IN ('in_progress', 'todo', 'backlog')) AS "inProgressTasks",
-         COUNT(*) FILTER (WHERE t.due_date < NOW() AND t.status != 'done') AS "overdueTasks",
+         COUNT(*) FILTER (WHERE t.status IN ('in_progress', 'todo', 'backlog', 'review')) AS "inProgressTasks",
+         COUNT(*) FILTER (WHERE t.due_date < NOW() AND t.status NOT IN ('done', 'cancelled')) AS "overdueTasks",
          COALESCE(ROUND(
-           COUNT(*) FILTER (WHERE t.status = 'done')::numeric / NULLIF(COUNT(*), 0)::numeric * 100
+           COUNT(*) FILTER (WHERE t.status = 'done')::numeric / NULLIF(COUNT(*) FILTER (WHERE t.status != 'cancelled'), 0)::numeric * 100
          ), 0) AS "completionRate"
        FROM tasks t
        WHERE t.workspace_id = $1 AND t.deleted_at IS NULL AND t.assignee_id = ANY($2::uuid[])
@@ -339,22 +399,39 @@ export class MetricsService {
       [workspaceId, idList],
     )
 
-    // Per-team aggregation.
+    // Per-team aggregation (matches project.team_id OR assignee membership in team_members).
+    const teamMembersRows = await conn.query(
+      `SELECT team_id AS "teamId", member_id AS "memberId"
+       FROM team_members
+       WHERE workspace_id = $1 AND deleted_at IS NULL`,
+      [workspaceId],
+    )
+
     const teamProgress = await conn.query(
       `SELECT
-         p.team_id AS "teamId",
-         COUNT(*) AS "totalTasks",
-         COUNT(*) FILTER (WHERE t.status = 'done') AS "completedTasks",
-         COUNT(*) FILTER (WHERE t.due_date < NOW() AND t.status != 'done') AS "overdueTasks",
+         tm_map."teamId",
+         COUNT(DISTINCT t.id) AS "totalTasks",
+         COUNT(DISTINCT t.id) FILTER (WHERE t.status = 'done') AS "completedTasks",
+         COUNT(DISTINCT t.id) FILTER (WHERE t.status = 'in_progress') AS "inProgressTasks",
+         COUNT(DISTINCT t.id) FILTER (WHERE t.status = 'review') AS "reviewTasks",
+         COUNT(DISTINCT t.id) FILTER (WHERE t.due_date < NOW() AND t.status NOT IN ('done', 'cancelled')) AS "overdueTasks",
          COALESCE(ROUND(
-           COUNT(*) FILTER (WHERE t.status = 'done')::numeric / NULLIF(COUNT(*), 0)::numeric * 100
+           COUNT(DISTINCT t.id) FILTER (WHERE t.status = 'done')::numeric / NULLIF(COUNT(DISTINCT t.id), 0)::numeric * 100
          ), 0) AS "completionRate",
          COUNT(DISTINCT t.assignee_id) AS "membersWithTasks"
-       FROM tasks t
-       JOIN projects p ON p.id = t.project_id
-       WHERE p.workspace_id = $1 AND t.deleted_at IS NULL AND p.deleted_at IS NULL
-         AND p.team_id IS NOT NULL
-       GROUP BY p.team_id`,
+       FROM (
+         SELECT tm.team_id AS "teamId", t.id AS task_id
+         FROM tasks t
+         JOIN team_members tm ON tm.member_id = t.assignee_id AND tm.workspace_id = $1 AND tm.deleted_at IS NULL
+         WHERE t.workspace_id = $1 AND t.deleted_at IS NULL
+         UNION
+         SELECT p.team_id AS "teamId", t.id AS task_id
+         FROM tasks t
+         JOIN projects p ON p.id = t.project_id AND p.workspace_id = $1 AND p.deleted_at IS NULL
+         WHERE t.workspace_id = $1 AND t.deleted_at IS NULL AND p.team_id IS NOT NULL
+       ) tm_map
+       JOIN tasks t ON t.id = tm_map.task_id
+       GROUP BY tm_map."teamId"`,
       [workspaceId],
     )
 
@@ -401,17 +478,35 @@ export class MetricsService {
       progressByTeam.set(row.teamId, {
         totalTasks: Number(row.totalTasks),
         completedTasks: Number(row.completedTasks),
+        inProgressTasks: Number(row.inProgressTasks),
+        reviewTasks: Number(row.reviewTasks),
         overdueTasks: Number(row.overdueTasks),
         completionRate: Number(row.completionRate),
         membersWithTasks: Number(row.membersWithTasks),
       })
     }
-    const teamZero = { totalTasks: 0, completedTasks: 0, overdueTasks: 0, completionRate: 0, membersWithTasks: 0 }
+    const teamZero = {
+      totalTasks: 0,
+      completedTasks: 0,
+      inProgressTasks: 0,
+      reviewTasks: 0,
+      overdueTasks: 0,
+      completionRate: 0,
+      membersWithTasks: 0,
+    }
+
+    const membersByTeam = new Map<string, string[]>()
+    for (const tm of teamMembersRows as Array<{ teamId: string; memberId: string }>) {
+      const list = membersByTeam.get(tm.teamId) ?? []
+      if (!list.includes(tm.memberId)) list.push(tm.memberId)
+      membersByTeam.set(tm.teamId, list)
+    }
 
     const teamList = teams.map((t: { id: string; name: string; organizationId: string | null }) => ({
       teamId: t.id,
       name: t.name,
       organizationId: t.organizationId,
+      memberIds: membersByTeam.get(t.id) ?? [],
       ...(progressByTeam.get(t.id) ?? teamZero),
       goals: teamGoals
         .filter((g: { ownerId: string }) => g.ownerId === t.id)
@@ -515,13 +610,19 @@ export class MetricsService {
       {
         kind: 'goal',
         alias: 'g',
-        select: `'goal' AS kind, g.id, g.title, g.due_date AS "start", NULL AS "end", g.status, NULL AS "projectId", g.owner_id AS "ownerId"`,
+        select: `'goal' AS kind, g.id, g.title, g.due_date AS "start", NULL AS "end", g.status, CASE WHEN g.owner_type = 'project' THEN g.owner_id ELSE NULL END AS "projectId", g.owner_id AS "ownerId"`,
         from: 'goals g',
         conditions: [
           bound('g.due_date', filters.from, '>='),
           bound('g.due_date', filters.to, '<='),
+          cond('g.status', 'cancelled', '!='),
         ],
-        filters: [cond('g.owner_id', filters.assigneeId)],
+        filters: [
+          ...(filters.projectId
+            ? [cond('g.owner_type', 'project'), cond('g.owner_id', filters.projectId)]
+            : []),
+          cond('g.owner_id', filters.assigneeId),
+        ],
       },
       {
         kind: 'project',

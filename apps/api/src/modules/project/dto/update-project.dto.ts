@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsUUID, IsDateString, IsIn, IsNumber } from 'class-validator'
+import { IsString, IsOptional, IsUUID, IsDateString, IsIn, IsNumber, MaxLength, IsArray, ArrayMaxSize } from 'class-validator'
 import { ApiPropertyOptional } from '@nestjs/swagger'
 
 export class UpdateProjectDto {
@@ -16,6 +16,18 @@ export class UpdateProjectDto {
   @IsOptional()
   @IsString()
   description?: string
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  clientName?: string
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  clientContact?: string
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -56,4 +68,21 @@ export class UpdateProjectDto {
   @IsOptional()
   @IsNumber()
   progress?: number
+
+  @ApiPropertyOptional({ description: 'Project budget (RAB) in IDR' })
+  @IsOptional()
+  @IsNumber()
+  budgetAmount?: number
+
+  @ApiPropertyOptional({ description: 'Billed amount (termin) in IDR' })
+  @IsOptional()
+  @IsNumber()
+  billedAmount?: number
+
+  @ApiPropertyOptional({ type: [String], description: 'Shared workspace/project document UUIDs linked to this project' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsUUID(undefined, { each: true })
+  relatedDocIds?: string[]
 }

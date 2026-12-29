@@ -1,0 +1,15 @@
+node_modules
+*/node_modules
+*/*/node_modules
+.git
+.turbo
+.next
+apps/*/.next
+apps/*/dist
+dist
+coverage
+.env
+.env.*
+storage
+apps/api/storage
+*.log

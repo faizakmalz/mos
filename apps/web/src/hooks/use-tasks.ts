@@ -1,11 +1,12 @@
 'use client'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { tasksApi, type Task, type TaskListParams } from '@/lib/api/tasks'
+import { tasksApi, type CreateTaskInput, type Task, type TaskListParams } from '@/lib/api/tasks'
 
 export const taskKeys = {
   all: ['tasks'] as const,
+  byProjectPrefix: (projectId: string) => ['tasks', 'project', projectId] as const,
   byProject: (projectId: string, filters?: Record<string, string>) =>
-    ['tasks', 'project', projectId, filters] as const,
+    ['tasks', 'project', projectId, filters ?? {}] as const,
   list: (params?: TaskListParams) => ['tasks', 'list', params] as const,
   detail: (id: string) => ['tasks', id] as const,
   subtasks: (parentId: string) => ['tasks', parentId, 'subtasks'] as const,
@@ -16,6 +17,7 @@ export function useTasks(projectId: string, filters?: { status?: string; assigne
     queryKey: taskKeys.byProject(projectId, filters),
     queryFn: () => tasksApi.list({ projectId, ...filters }).then((r) => r.data.data),
     enabled: !!projectId,
+    refetchInterval: 20_000,
   })
 }
 
@@ -23,6 +25,7 @@ export function useAllTasks(params?: TaskListParams) {
   return useQuery({
     queryKey: taskKeys.list(params),
     queryFn: () => tasksApi.list(params).then((r) => r.data.data),
+    refetchInterval: 20_000,
   })
 }
 
@@ -45,20 +48,17 @@ export function useSubtasks(parentId: string) {
 export function useCreateTask(projectId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (data: {
-      title: string
-      description?: string
-      status?: string
-      workflowId?: string
-      workflowStateId?: string
-      priority?: string
-      assigneeId?: string
-      dueDate?: string
-      parentTaskId?: string
-    }) => tasksApi.create({ projectId, ...data }).then((r) => r.data.data),
-    onSuccess: () => {
-      queryClient.setQueryData<Task[]>(taskKeys.byProject(projectId), (old) => old ?? [])
-      queryClient.invalidateQueries({ queryKey: taskKeys.byProject(projectId) })
+    mutationFn: (data: Omit<CreateTaskInput, 'projectId'>) =>
+      tasksApi.create({ projectId, ...data }).then((r) => r.data.data),
+    onSuccess: (created) => {
+      queryClient.setQueriesData<Task[]>(
+        { queryKey: taskKeys.byProjectPrefix(projectId) },
+        (old) => (old ? [...old, created] : [created]),
+      )
+      queryClient.invalidateQueries({ queryKey: taskKeys.byProjectPrefix(projectId) })
+      queryClient.invalidateQueries({ queryKey: ['tasks', 'list'] })
+      queryClient.invalidateQueries({ queryKey: ['projects'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
     },
   })
 }
@@ -68,7 +68,7 @@ export function useUpdateTask(id: string, projectId: string) {
   return useMutation({
     mutationFn: (data: Partial<Task>) => tasksApi.update(id, data).then((r) => r.data.data),
     onMutate: async (data) => {
-      const projectFilter = { queryKey: taskKeys.byProject(projectId) }
+      const projectFilter = { queryKey: taskKeys.byProjectPrefix(projectId) }
       await queryClient.cancelQueries(projectFilter)
       const snapshots = queryClient.getQueriesData<Task[]>(projectFilter)
       queryClient.setQueriesData<Task[]>(projectFilter, (old) =>
@@ -82,7 +82,11 @@ export function useUpdateTask(id: string, projectId: string) {
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: taskKeys.detail(id) })
-      queryClient.invalidateQueries({ queryKey: taskKeys.byProject(projectId) })
+      queryClient.invalidateQueries({ queryKey: taskKeys.byProjectPrefix(projectId) })
+      queryClient.invalidateQueries({ queryKey: ['tasks', 'list'] })
+      queryClient.invalidateQueries({ queryKey: ['projects'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      queryClient.invalidateQueries({ queryKey: ['notifications'] })
     },
   })
 }
@@ -93,7 +97,7 @@ export function useUpdateTaskStatus(projectId: string) {
     mutationFn: ({ id, status }: { id: string; status: string }) =>
       tasksApi.updateStatus(id, status).then((r) => r.data.data),
     onMutate: async ({ id, status }) => {
-      const projectFilter = { queryKey: taskKeys.byProject(projectId) }
+      const projectFilter = { queryKey: taskKeys.byProjectPrefix(projectId) }
       await queryClient.cancelQueries(projectFilter)
       const snapshots = queryClient.getQueriesData<Task[]>(projectFilter)
       queryClient.setQueriesData<Task[]>(projectFilter, (old) =>
@@ -105,7 +109,11 @@ export function useUpdateTaskStatus(projectId: string) {
       if (snapshots) for (const [key, data] of snapshots) queryClient.setQueryData(key, data)
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: taskKeys.byProject(projectId) })
+      queryClient.invalidateQueries({ queryKey: taskKeys.byProjectPrefix(projectId) })
+      queryClient.invalidateQueries({ queryKey: ['tasks', 'list'] })
+      queryClient.invalidateQueries({ queryKey: ['projects'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      queryClient.invalidateQueries({ queryKey: ['notifications'] })
     },
   })
 }
@@ -120,7 +128,7 @@ export function useMoveTask(projectId: string) {
       position?: number
     }) => tasksApi.move(id, { status, workflowStateId, position }).then((r) => r.data.data),
     onMutate: async ({ id, status, workflowStateId, position }) => {
-      const projectFilter = { queryKey: taskKeys.byProject(projectId) }
+      const projectFilter = { queryKey: taskKeys.byProjectPrefix(projectId) }
       await queryClient.cancelQueries(projectFilter)
       const snapshots = queryClient.getQueriesData<Task[]>(projectFilter)
       queryClient.setQueriesData<Task[]>(projectFilter, (old) => {
@@ -141,8 +149,9 @@ export function useMoveTask(projectId: string) {
           .sort((a, b) => a.position - b.position)
         const insertAt = Math.min(position ?? destTasks.length, destTasks.length)
         destTasks.splice(insertAt, 0, updated)
+        const renumbered = destTasks.map((t, idx) => ({ ...t, position: idx }))
         const before = without.filter((t) => !destTasks.includes(t))
-        return [...before, ...destTasks]
+        return [...before, ...renumbered]
       })
       return snapshots
     },
@@ -150,7 +159,11 @@ export function useMoveTask(projectId: string) {
       if (snapshots) for (const [key, data] of snapshots) queryClient.setQueryData(key, data)
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: taskKeys.byProject(projectId) })
+      queryClient.invalidateQueries({ queryKey: taskKeys.byProjectPrefix(projectId) })
+      queryClient.invalidateQueries({ queryKey: ['tasks', 'list'] })
+      queryClient.invalidateQueries({ queryKey: ['projects'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      queryClient.invalidateQueries({ queryKey: ['notifications'] })
     },
   })
 }
@@ -159,6 +172,11 @@ export function useDeleteTask(projectId: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (id: string) => tasksApi.delete(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: taskKeys.byProject(projectId) }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: taskKeys.byProjectPrefix(projectId) })
+      queryClient.invalidateQueries({ queryKey: ['tasks', 'list'] })
+      queryClient.invalidateQueries({ queryKey: ['projects'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+    },
   })
 }

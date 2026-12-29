@@ -13,6 +13,7 @@ import { WorkflowTransitionEntity } from './entities/workflow-transition.entity'
 import type { CreateWorkflowDto } from './dto/create-workflow.dto'
 import type { UpdateWorkflowDto } from './dto/update-workflow.dto'
 import type { CreateWorkflowStateDto } from './dto/create-workflow-state.dto'
+import type { UpdateWorkflowStateDto } from './dto/update-workflow-state.dto'
 import type { CreateWorkflowTransitionDto } from './dto/create-workflow-transition.dto'
 import { ActivityService } from '../activity/activity.service'
 
@@ -50,6 +51,11 @@ export class WorkflowService {
             workflowId: workflow.id,
             name: s.name,
             color: s.color ?? null,
+            statusCategory: s.statusCategory ?? (s.isFinal ? 'done' : s.isInitial ? 'todo' : 'in_progress'),
+            notifyTargetType: s.notifyTargetType ?? 'none',
+            notifyMemberId: s.notifyMemberId ?? null,
+            notifyRoleId: s.notifyRoleId ?? null,
+            autoAssignReviewer: s.autoAssignReviewer ?? 'none',
             position: s.position,
             isInitial: s.isInitial ?? false,
             isFinal: s.isFinal ?? false,
@@ -184,6 +190,11 @@ export class WorkflowService {
         workflowId,
         name: dto.name,
         color: dto.color ?? null,
+        statusCategory: dto.statusCategory ?? (dto.isFinal ? 'done' : dto.isInitial ? 'todo' : 'in_progress'),
+        notifyTargetType: dto.notifyTargetType ?? 'none',
+        notifyMemberId: dto.notifyMemberId ?? null,
+        notifyRoleId: dto.notifyRoleId ?? null,
+        autoAssignReviewer: dto.autoAssignReviewer ?? 'none',
         position,
         isInitial: dto.isInitial ?? false,
         isFinal: dto.isFinal ?? false,
@@ -199,6 +210,36 @@ export class WorkflowService {
       payload: { stateId: state.id, name: state.name },
     })
 
+    return state
+  }
+
+  async updateState(
+    workflowId: string,
+    stateId: string,
+    workspaceId: string,
+    userId: string,
+    dto: UpdateWorkflowStateDto,
+  ): Promise<WorkflowStateEntity> {
+    await this.assertWorkflow(workflowId, workspaceId)
+    const state = await this.stateRepo.findOne({ where: { id: stateId, workflowId, workspaceId } })
+    if (!state) throw new NotFoundException('Workflow state not found')
+
+    if (dto.name && dto.name.trim().toLowerCase() !== state.name.trim().toLowerCase()) {
+      const siblings = await this.stateRepo.find({ where: { workflowId, workspaceId } })
+      const dup = siblings.find(
+        (s) => s.id !== stateId && s.name.trim().toLowerCase() === dto.name!.trim().toLowerCase(),
+      )
+      if (dup) {
+        throw new BadRequestException(`A state named "${dto.name}" already exists in this workflow`)
+      }
+    }
+
+    if (dto.isInitial) {
+      await this.stateRepo.update({ workflowId, workspaceId }, { isInitial: false })
+    }
+
+    Object.assign(state, { ...dto, updatedBy: userId })
+    await this.stateRepo.save(state)
     return state
   }
 
@@ -325,6 +366,15 @@ export class WorkflowService {
     toStateId: string,
     workspaceId: string,
   ): Promise<boolean> {
+    const anyTransition = await this.transitionRepo.findOne({
+      where: { workflowId, workspaceId },
+    })
+    if (!anyTransition) {
+      const dest = await this.stateRepo.findOne({
+        where: { id: toStateId, workflowId, workspaceId },
+      })
+      return dest !== null
+    }
     const transition = await this.transitionRepo.findOne({
       where: { workflowId, fromStateId, toStateId, workspaceId },
     })

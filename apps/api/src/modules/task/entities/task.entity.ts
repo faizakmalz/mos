@@ -45,4 +45,13 @@ export class TaskEntity extends WorkspaceScopedEntity {
 
   @Column({ type: 'int', default: 0 })
   position: number
+
+  @Column({ name: 'recurrence_rule', type: 'varchar', nullable: true })
+  recurrenceRule: 'none' | 'monthly' | 'quarterly' | 'yearly' | null
+
+  @Column({ type: 'jsonb', nullable: true })
+  checklist: Array<{ id: string; label: string; done: boolean }> | null
+
+  @Column({ name: 'related_doc_ids', type: 'jsonb', default: () => "'[]'" })
+  relatedDocIds: string[]
 }

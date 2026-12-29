@@ -1,5 +1,6 @@
 import { apiClient } from './client'
 import type { ApiSuccessResponse } from './types'
+import type { DocLinkSummary } from './docs'
 
 export interface Project {
   id: string
@@ -10,13 +11,26 @@ export interface Project {
   teamId: string | null
   workflowId: string | null
   ownerMemberId: string | null
+  clientName: string | null
+  clientContact: string | null
+  budgetAmount: string | null
+  billedAmount: string | null
   status: 'draft' | 'planned' | 'active' | 'on_hold' | 'completed' | 'archived' | 'cancelled'
   priority: 'low' | 'medium' | 'high' | 'critical'
   startDate: string | null
   dueDate: string | null
   progress: number
+  relatedDocIds?: string[]
+  relatedDocs?: DocLinkSummary[]
   createdAt: string
   updatedAt: string
+}
+
+export type UpdateProjectPayload = Partial<
+  Omit<Project, 'budgetAmount' | 'billedAmount'>
+> & {
+  budgetAmount?: number | string | null
+  billedAmount?: number | string | null
 }
 
 export interface ProjectMember {
@@ -34,14 +48,23 @@ export const projectsApi = {
 
   create: (data: {
     name: string
+    code?: string
     description?: string
+    clientName?: string
+    clientContact?: string
+    budgetAmount?: number
+    billedAmount?: number
     teamId?: string
+    workflowId?: string
+    ownerMemberId?: string
+    status?: 'draft' | 'planned' | 'active'
     priority?: string
     startDate?: string
     dueDate?: string
+    relatedDocIds?: string[]
   }) => apiClient.post<ApiSuccessResponse<Project>>('/projects', data),
 
-  update: (id: string, data: Partial<Project>) =>
+  update: (id: string, data: UpdateProjectPayload) =>
     apiClient.patch<ApiSuccessResponse<Project>>(`/projects/${id}`, data),
 
   updateStatus: (id: string, status: string) =>

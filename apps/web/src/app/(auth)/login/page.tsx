@@ -52,11 +52,14 @@ export default function LoginPage() {
           </Button>
         </form>
       </CardContent>
-      <CardFooter className="justify-center">
+      <CardFooter className="flex-col gap-2 text-center">
         <p className="text-sm text-muted-foreground">
           Don&apos;t have an account?{' '}
           <Link href="/register" className="text-primary hover:underline">Create one</Link>
         </p>
+        <Link href="/privacy" className="text-xs text-muted-foreground hover:text-primary">
+          Kebijakan Privasi (PP 33/2026)
+        </Link>
       </CardFooter>
     </Card>
   )

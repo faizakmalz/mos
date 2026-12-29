@@ -149,12 +149,14 @@ export function DocsList({ docs, onOpen }: { docs: Doc[]; onOpen: (id: string) =
 
 export function DocsToolbar({
   onNew,
+  onNewSpreadsheet,
   onUpload,
   newLabel = 'New Document',
   showArchived,
   onToggleArchived,
 }: {
   onNew: () => void
+  onNewSpreadsheet?: () => void
   onUpload: (file: File) => void
   newLabel?: string
   showArchived?: boolean
@@ -193,6 +195,11 @@ export function DocsToolbar({
             }}
           />
         </label>
+        {onNewSpreadsheet && (
+          <Button variant="outline" onClick={onNewSpreadsheet}>
+            <FileSpreadsheet className="h-4 w-4 mr-1 text-emerald-600" />New Spreadsheet
+          </Button>
+        )}
         <Button onClick={onNew}><Plus className="h-4 w-4 mr-1" />{newLabel}</Button>
       </div>
     </div>

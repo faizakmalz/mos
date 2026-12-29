@@ -9,6 +9,7 @@ export interface RiskSignal {
   severity: RiskSeverity
   entityType: 'task' | 'project' | 'goal' | 'member'
   entityId: string
+  projectId?: string
   title: string
   detail: string
   measure: number

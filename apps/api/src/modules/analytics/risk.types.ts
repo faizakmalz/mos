@@ -20,6 +20,8 @@ export interface RiskSignal {
   /** Entity the signal is about, so the UI can link straight to it. */
   entityType: 'task' | 'project' | 'goal' | 'member'
   entityId: string
+  /** Optional parent project id (populated for task/project signals so UI opens directly). */
+  projectId?: string
   title: string
   detail: string
   /** Days overdue / days stalled / task count, depending on the type. */

@@ -4,6 +4,7 @@ import { membersApi, teamsApi, organizationsApi, rolesApi } from '@/lib/api/memb
 
 export const memberKeys = {
   all: ['members'] as const,
+  me: ['members', 'me'] as const,
   detail: (id: string) => ['members', id] as const,
   memberRoles: (id: string) => ['members', id, 'roles'] as const,
   teams: ['teams'] as const,
@@ -12,6 +13,31 @@ export const memberKeys = {
   orgs: ['organizations'] as const,
   orgTree: ['organizations', 'tree'] as const,
   roles: ['roles'] as const,
+}
+
+export function useMyContext() {
+  return useQuery({
+    queryKey: memberKeys.me,
+    queryFn: () => membersApi.me().then((r) => r.data.data),
+    staleTime: 30_000,
+  })
+}
+
+export function useMyPermissions() {
+  const { data, isLoading } = useMyContext()
+  const perms = data?.permissions ?? []
+  const roles = data?.roles ?? []
+  const hasPermission = (p: string) => perms.includes(p)
+  const hasAnyPermission = (required?: string[]) =>
+    !required || required.length === 0 || required.some((p) => perms.includes(p))
+  return {
+    memberId: data?.memberId ?? null,
+    permissions: perms,
+    roles,
+    hasPermission,
+    hasAnyPermission,
+    isLoading,
+  }
 }
 
 export function useMembers() {
@@ -42,12 +68,30 @@ export function useMemberRoles(id: string) {
   })
 }
 
+export function useMyInvitations() {
+  return useQuery({
+    queryKey: ['members', 'my-invitations'] as const,
+    queryFn: () => membersApi.myInvitations().then((r) => r.data.data),
+  })
+}
+
+export function useWorkspaceInvitations(options?: { enabled?: boolean }) {
+  return useQuery({
+    queryKey: ['members', 'invitations'] as const,
+    queryFn: () => membersApi.listInvitations().then((r) => r.data.data),
+    enabled: options?.enabled ?? true,
+  })
+}
+
 export function useInviteMember() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (data: { email: string; roleId?: string }) =>
       membersApi.invite(data).then((r) => r.data.data),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: memberKeys.all }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: memberKeys.all })
+      queryClient.invalidateQueries({ queryKey: ['members', 'invitations'] })
+    },
   })
 }
 
@@ -59,6 +103,7 @@ export function useAssignRole() {
     onSuccess: (_data, vars) => {
       queryClient.invalidateQueries({ queryKey: memberKeys.memberRoles(vars.memberId) })
       queryClient.invalidateQueries({ queryKey: memberKeys.all })
+      queryClient.invalidateQueries({ queryKey: memberKeys.me })
     },
   })
 }
@@ -71,6 +116,7 @@ export function useUnassignRole() {
     onSuccess: (_data, vars) => {
       queryClient.invalidateQueries({ queryKey: memberKeys.memberRoles(vars.memberId) })
       queryClient.invalidateQueries({ queryKey: memberKeys.all })
+      queryClient.invalidateQueries({ queryKey: memberKeys.me })
     },
   })
 }
@@ -98,8 +144,13 @@ export function useTeamMembers(id: string) {
 export function useCreateTeam() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (data: { name: string; organizationId?: string; description?: string }) =>
-      teamsApi.create(data).then((r) => r.data.data),
+    mutationFn: (data: {
+      name: string
+      organizationId?: string
+      parentId?: string | null
+      leadMemberId?: string
+      description?: string
+    }) => teamsApi.create(data).then((r) => r.data.data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: memberKeys.teams }),
   })
 }
@@ -117,8 +168,13 @@ export function useArchiveTeam() {
 export function useUpdateTeam(id: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (data: { name?: string; description?: string; organizationId?: string; leadMemberId?: string }) =>
-      teamsApi.update(id, data).then((r) => r.data.data),
+    mutationFn: (data: {
+      name?: string
+      description?: string
+      organizationId?: string
+      parentId?: string | null
+      leadMemberId?: string
+    }) => teamsApi.update(id, data).then((r) => r.data.data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: memberKeys.teamDetail(id) })
       queryClient.invalidateQueries({ queryKey: memberKeys.teams })

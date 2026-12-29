@@ -6,13 +6,16 @@ import {
   BadRequestException,
 } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
+import { ConfigService } from '@nestjs/config'
 import { Repository } from 'typeorm'
 import * as bcrypt from 'bcryptjs'
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { v4 as uuidv4 } from 'uuid'
 import { UserEntity } from './entities/user.entity'
 import { ProfileEntity } from './entities/profile.entity'
 import { SessionEntity } from './entities/session.entity'
 import { TokenService } from '../../common/auth/token.service'
+import { MailService } from '../mail/mail.service'
 import type { RegisterDto } from './dto/register.dto'
 import type { LoginDto } from './dto/login.dto'
 import type { UpdateProfileDto } from './dto/update-profile.dto'
@@ -27,11 +30,13 @@ export class AuthService {
     @InjectRepository(SessionEntity)
     private readonly sessionRepo: Repository<SessionEntity>,
     private readonly tokenService: TokenService,
+    private readonly mailService: MailService,
+    private readonly configService: ConfigService,
   ) {}
 
   // ─── Register ──────────────────────────────────────────────────────────────
 
-  async register(dto: RegisterDto) {
+  async register(dto: RegisterDto, deviceInfo?: string, ipAddress?: string) {
     const existing = await this.userRepo.findOne({ where: { email: dto.email } })
     if (existing) throw new ConflictException('Email already registered')
 
@@ -43,7 +48,7 @@ export class AuthService {
     await this.profileRepo.save(profile)
 
     const tokens = this.tokenService.generateTokenPair({ sub: user.id, email: user.email })
-    await this.createSession(user.id, tokens.refreshToken)
+    await this.createSession(user.id, tokens.refreshToken, deviceInfo, ipAddress)
 
     return { user: this.formatUser(user, profile), tokens }
   }
@@ -71,7 +76,6 @@ export class AuthService {
   // ─── Refresh ───────────────────────────────────────────────────────────────
 
   async refresh(userId: string, refreshToken: string) {
-    // Find all non-revoked, non-expired sessions for this user
     const sessions = await this.sessionRepo
       .createQueryBuilder('s')
       .where('s.user_id = :userId', { userId })
@@ -79,12 +83,7 @@ export class AuthService {
       .andWhere('s.expires_at > NOW()')
       .getMany()
 
-    let validSession: SessionEntity | null = null
-    for (const session of sessions) {
-      const matches = await bcrypt.compare(refreshToken, session.refreshTokenHash)
-      if (matches) { validSession = session; break }
-    }
-
+    const validSession = sessions.find((s) => this.tokenMatches(refreshToken, s.refreshTokenHash)) ?? null
     if (!validSession) throw new UnauthorizedException('Invalid or expired refresh token')
 
     const user = await this.userRepo.findOne({ where: { id: userId }, relations: ['profile'] })
@@ -110,13 +109,10 @@ export class AuthService {
         .andWhere('s.revoked_at IS NULL')
         .getMany()
 
-      for (const session of sessions) {
-        const matches = await bcrypt.compare(refreshToken, session.refreshTokenHash)
-        if (matches) {
-          session.revokedAt = new Date()
-          await this.sessionRepo.save(session)
-          break
-        }
+      const match = sessions.find((s) => this.tokenMatches(refreshToken, s.refreshTokenHash))
+      if (match) {
+        match.revokedAt = new Date()
+        await this.sessionRepo.save(match)
       }
     } else {
       // Revoke all active sessions
@@ -158,11 +154,11 @@ export class AuthService {
     user.passwordResetExpiresAt = new Date(Date.now() + 60 * 60 * 1000) // 1 hour
     await this.userRepo.save(user)
 
-    const isDev = process.env.NODE_ENV !== 'production'
-    return {
-      message: 'If this email exists, a reset link has been sent.',
-      ...(isDev && { resetToken: token }),
-    }
+    const appUrl = this.configService.get<string>('APP_URL', 'http://localhost:3000').replace(/\/+$/, '')
+    const resetLink = `${appUrl}/reset-password?token=${encodeURIComponent(token)}&email=${encodeURIComponent(user.email)}`
+    await this.mailService.sendPasswordResetEmail({ to: user.email, resetLink })
+
+    return { message: 'If this email exists, a reset link has been sent.' }
   }
 
   async resetPassword(email: string, token: string, newPassword: string) {
@@ -187,13 +183,29 @@ export class AuthService {
 
   // ─── Private helpers ───────────────────────────────────────────────────────
 
+  /**
+   * Hash high-entropy JWT refresh tokens with SHA-256 rather than bcrypt.
+   * Bcrypt truncates inputs at 72 bytes, and two JWTs for the same user share
+   * identical header/prefix bytes beyond 72 bytes, breaking per-token revocation.
+   */
+  private hashToken(token: string): string {
+    return createHash('sha256').update(token).digest('hex')
+  }
+
+  private tokenMatches(token: string, storedHash: string): boolean {
+    const candidate = Buffer.from(this.hashToken(token), 'utf8')
+    const stored = Buffer.from(storedHash, 'utf8')
+    if (candidate.length !== stored.length) return false
+    return timingSafeEqual(candidate, stored)
+  }
+
   private async createSession(
     userId: string,
     refreshToken: string,
     deviceInfo?: string,
     ipAddress?: string,
   ) {
-    const refreshTokenHash = await bcrypt.hash(refreshToken, 10)
+    const refreshTokenHash = this.hashToken(refreshToken)
     const session = this.sessionRepo.create({
       userId,
       refreshTokenHash,

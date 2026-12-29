@@ -7,6 +7,8 @@ import { ActivityModule } from '../activity/activity.module'
 import { ProjectModule } from '../project/project.module'
 import { MemberModule } from '../member/member.module'
 import { WorkflowModule } from '../workflow/workflow.module'
+import { DocModule } from '../docs/doc.module'
+import { NotificationModule } from '../notification/notification.module'
 
 @Module({
   imports: [
@@ -15,6 +17,8 @@ import { WorkflowModule } from '../workflow/workflow.module'
     forwardRef(() => ProjectModule),
     forwardRef(() => MemberModule),
     forwardRef(() => WorkflowModule),
+    forwardRef(() => DocModule),
+    forwardRef(() => NotificationModule),
   ],
   controllers: [TaskController],
   providers: [TaskService],

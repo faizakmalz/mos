@@ -33,7 +33,7 @@ apps/web/.env.*
 uploads/
 apps/api/uploads/
 apps/api/storage/
-storage/
+/storage/
 *.pem
 *.key
 

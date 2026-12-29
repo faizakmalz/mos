@@ -7,6 +7,8 @@ export interface JwtPayload {
   sub: string
   /** User email */
   email: string
+  /** Unique token identifier (used on refresh tokens to guarantee uniqueness) */
+  jti?: string
   /** Token issued at */
   iat?: number
   /** Token expiry */

@@ -50,6 +50,7 @@ export class TaskController {
   @RequirePermissions(PERMISSIONS.task.read)
   @ApiOperation({ summary: 'List tasks' })
   @ApiQuery({ name: 'projectId', required: false })
+  @ApiQuery({ name: 'teamId', required: false })
   @ApiQuery({ name: 'status', required: false })
   @ApiQuery({ name: 'assigneeId', required: false })
   @ApiQuery({ name: 'reviewerId', required: false })
@@ -58,10 +59,11 @@ export class TaskController {
   @ApiQuery({ name: 'offset', required: false })
   async findAll(
     @WorkspaceId() workspaceId: string,
-    @Query('projectId') projectId?: string,
+    @Query('projectId', new ParseUUIDPipe({ optional: true })) projectId?: string,
+    @Query('teamId', new ParseUUIDPipe({ optional: true })) teamId?: string,
     @Query('status') status?: string,
-    @Query('assigneeId') assigneeId?: string,
-    @Query('reviewerId') reviewerId?: string,
+    @Query('assigneeId', new ParseUUIDPipe({ optional: true })) assigneeId?: string,
+    @Query('reviewerId', new ParseUUIDPipe({ optional: true })) reviewerId?: string,
     @Query('search') search?: string,
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
@@ -71,7 +73,7 @@ export class TaskController {
     const { items, total } = await this.taskService.findAll(
       workspaceId,
       projectId,
-      { status, assigneeId, reviewerId, search },
+      { status, assigneeId, reviewerId, teamId, search },
       pagination,
     )
     if (res) setPaginationHeaders(res, pagination, total)

@@ -1,7 +1,8 @@
 'use client'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { GripVertical, Calendar, MessageSquare } from 'lucide-react'
+import { GripVertical, Calendar, MessageSquare, FileText } from 'lucide-react'
+import { formatPlainDescriptionPreview } from '@/lib/doc-mentions'
 import { cn } from '@/lib/utils'
 import type { Task } from '@/lib/api/tasks'
 import { Avatar } from '@/components/ui/avatar'
@@ -74,7 +75,9 @@ export function TaskCard({ task, onClick, commentCount, dragging }: TaskCardProp
       </div>
 
       {task.description && (
-        <p className="line-clamp-2 text-xs text-muted-foreground">{task.description}</p>
+        <p className="line-clamp-2 text-xs text-muted-foreground">
+          {formatPlainDescriptionPreview(task.description)}
+        </p>
       )}
 
       <div className="flex items-center justify-between gap-2">
@@ -83,6 +86,12 @@ export function TaskCard({ task, onClick, commentCount, dragging }: TaskCardProp
             <span className={cn('flex items-center gap-1', overdue && 'text-destructive')}>
               <Calendar className="h-3 w-3" />
               {new Date(task.dueDate).toLocaleDateString()}
+            </span>
+          )}
+          {(task.relatedDocs?.length ?? task.relatedDocIds?.length ?? 0) > 0 && (
+            <span className="flex items-center gap-1" title="Dokumen terkait">
+              <FileText className="h-3 w-3" />
+              {task.relatedDocs?.length ?? task.relatedDocIds?.length}
             </span>
           )}
           {typeof commentCount === 'number' && commentCount > 0 && (

@@ -1,7 +1,7 @@
 'use client'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useParams, useRouter } from 'next/navigation'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { membersApi } from '@/lib/api/members'
 import { useAuthStore } from '@/stores/auth.store'
 import { Spinner } from '@/components/ui/spinner'
@@ -12,16 +12,24 @@ import { getApiErrorMessage } from '@/lib/api/error'
 export default function AcceptInvitePage() {
   const { token } = useParams<{ token: string }>()
   const { isAuthenticated } = useAuthStore()
+  const queryClient = useQueryClient()
   const router = useRouter()
+  const startedRef = useRef(false)
 
   const accept = useMutation({
     mutationFn: () => membersApi.acceptInvitation(token).then((r) => r.data.data),
-    onSuccess: () => router.push('/dashboard'),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['workspaces'] })
+      router.push('/home')
+    },
   })
 
   useEffect(() => {
-    if (isAuthenticated && token) accept.mutate()
-  }, [isAuthenticated, token])
+    if (isAuthenticated && token && !startedRef.current) {
+      startedRef.current = true
+      accept.mutate()
+    }
+  }, [isAuthenticated, token, accept])
 
   if (!isAuthenticated) {
     return (

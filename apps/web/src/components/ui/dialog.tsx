@@ -51,9 +51,9 @@ export function Dialog({
   if (!open) return null
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto">
       <div
-        className="absolute inset-0 bg-black/50"
+        className="fixed inset-0 bg-black/50"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -61,29 +61,29 @@ export function Dialog({
         role="dialog"
         aria-modal="true"
         className={cn(
-          'relative w-full rounded-lg border bg-background shadow-lg animate-in fade-in-0 zoom-in-95',
+          'relative flex max-h-[90vh] w-full flex-col overflow-hidden rounded-lg border bg-background shadow-lg animate-in fade-in-0 zoom-in-95',
           sizeClasses[size],
           className,
         )}
       >
         {(title || description) && (
-          <div className="flex items-start justify-between gap-4 border-b p-4">
-            <div className="space-y-1">
+          <div className="shrink-0 flex items-start justify-between gap-4 border-b p-4">
+            <div className="space-y-1 min-w-0">
               {title && <h2 className="text-base font-semibold leading-none">{title}</h2>}
               {description && <p className="text-sm text-muted-foreground">{description}</p>}
             </div>
             <button
               onClick={onClose}
               aria-label="Close"
-              className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+              className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
         )}
-        <div className="p-4">{children}</div>
+        <div className="flex-1 overflow-y-auto p-4">{children}</div>
         {footer && (
-          <div className="flex justify-end gap-2 border-t p-4">{footer}</div>
+          <div className="shrink-0 flex justify-end gap-2 border-t p-4">{footer}</div>
         )}
       </div>
     </div>

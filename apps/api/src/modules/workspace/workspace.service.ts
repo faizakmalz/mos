@@ -8,6 +8,7 @@ import type { CreateWorkspaceDto } from './dto/create-workspace.dto'
 import type { UpdateWorkspaceDto } from './dto/update-workspace.dto'
 import type { UpdateSettingsDto } from './dto/update-settings.dto'
 import { MemberService } from '../member/member.service'
+import { getPlanLimits } from '../../common/plans/plan-limits'
 
 @Injectable()
 export class WorkspaceService {
@@ -30,8 +31,9 @@ export class WorkspaceService {
       name: dto.name,
       slug: dto.slug,
       industry: dto.industry ?? null,
-      timezone: dto.timezone ?? 'UTC',
-      locale: dto.locale ?? 'en',
+      timezone: dto.timezone ?? 'Asia/Jakarta',
+      locale: dto.locale ?? 'id',
+      currency: 'IDR',
       description: dto.description ?? null,
     })
     await this.workspaceRepo.save(workspace)
@@ -58,8 +60,9 @@ export class WorkspaceService {
     // Create default settings
     const settings = this.settingsRepo.create({
       workspaceId: workspace.id,
-      timezone: dto.timezone ?? 'UTC',
-      locale: dto.locale ?? 'en',
+      timezone: dto.timezone ?? 'Asia/Jakarta',
+      locale: dto.locale ?? 'id',
+      currency: 'IDR',
     })
     await this.settingsRepo.save(settings)
 
@@ -125,5 +128,34 @@ export class WorkspaceService {
       where: { workspaceId, userId, status: 'active' },
     })
     return !!member && (member.role === 'owner' || member.role === 'admin')
+  }
+
+  async getUsage(workspaceId: string) {
+    const workspace = await this.findOne(workspaceId)
+    const limits = getPlanLimits(workspace.plan)
+
+    const [activeMembers, projectCounts] = await Promise.all([
+      this.memberRepo.count({ where: { workspaceId, status: 'active' } }),
+      this.workspaceRepo.query(
+        `SELECT COUNT(*)::int AS cnt FROM projects WHERE workspace_id = $1 AND deleted_at IS NULL AND status <> 'archived'`,
+        [workspaceId],
+      ),
+    ])
+
+    const activeProjects = Number((projectCounts as Array<{ cnt: number }>)[0]?.cnt ?? 0)
+    return {
+      plan: limits.plan,
+      planLabel: limits.label,
+      monthlyPriceIdr: limits.monthlyPriceIdr,
+      usage: {
+        activeMembers,
+        activeProjects,
+      },
+      limits: {
+        maxMembers: limits.maxMembers,
+        maxActiveProjects: limits.maxActiveProjects,
+        storageLimitGb: limits.storageLimitGb,
+      },
+    }
   }
 }

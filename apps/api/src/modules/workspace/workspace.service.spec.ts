@@ -60,4 +60,28 @@ describe('WorkspaceService membership', () => {
       await expect(service.canManage(WS, USER)).resolves.toBe(false)
     })
   })
+
+  describe('getUsage', () => {
+    it('returns plan limits and active member/project usage', async () => {
+      const workspaceRepo = {
+        findOne: jest.fn().mockResolvedValue({ id: WS, plan: 'studio' }),
+        query: jest.fn().mockResolvedValue([{ cnt: 4 }]),
+      }
+      const memberRepoWithCount = {
+        ...memberRepo,
+        count: jest.fn().mockResolvedValue(6),
+      }
+      const svc = new WorkspaceService(
+        workspaceRepo as never,
+        memberRepoWithCount as never,
+        {} as never,
+        memberService as never,
+      )
+      const res = await svc.getUsage(WS)
+      expect(res.plan).toBe('studio')
+      expect(res.usage).toEqual({ activeMembers: 6, activeProjects: 4 })
+      expect(res.limits.maxMembers).toBe(20)
+      expect(res.limits.maxActiveProjects).toBeNull()
+    })
+  })
 })

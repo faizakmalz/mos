@@ -3,6 +3,15 @@ import type { ApiSuccessResponse } from './types'
 
 export type GoalStatus = 'draft' | 'active' | 'completed' | 'cancelled'
 export type GoalOwnerType = 'organization' | 'team' | 'project' | 'member'
+export type GoalMetricSource =
+  | 'manual'
+  | 'child_goals'
+  | 'project_progress'
+  | 'project_tasks_done'
+  | 'project_billing'
+  | 'team_projects_progress'
+  | 'tasks_completed'
+export type GoalPaceHealth = 'completed' | 'on_track' | 'at_risk' | 'behind'
 
 export interface Goal {
   id: string
@@ -16,6 +25,12 @@ export interface Goal {
   status: GoalStatus
   dueDate: string | null
   parentGoalId: string | null
+  metricSource?: GoalMetricSource
+  actualPercent?: number
+  expectedPercent?: number | null
+  paceHealth?: GoalPaceHealth
+  sourceSummary?: string
+  childCount?: number
   createdAt: string
   updatedAt: string
 }
@@ -40,6 +55,7 @@ export const goalsApi = {
     target?: number
     dueDate?: string
     parentGoalId?: string
+    metricSource?: GoalMetricSource
   }) => apiClient.post<ApiSuccessResponse<Goal>>('/goals', data),
 
   update: (id: string, data: Partial<Goal>) =>

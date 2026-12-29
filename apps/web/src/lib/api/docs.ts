@@ -3,6 +3,13 @@ import type { ApiSuccessResponse } from './types'
 
 export type DocType = 'docx' | 'xlsx'
 
+export interface DocLinkSummary {
+  id: string
+  title: string
+  type: DocType
+  projectId: string | null
+}
+
 export interface Doc {
   id: string
   workspaceId: string
@@ -31,6 +38,7 @@ export interface CreateDocInput {
   projectId?: string
   isPinned?: boolean
   position?: number
+  content?: Record<string, unknown>[] | null
 }
 
 export interface UpdateDocInput {

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common'
 import { JwtService } from '@nestjs/jwt'
 import { ConfigService } from '@nestjs/config'
+import { v4 as uuidv4 } from 'uuid'
 import type { JwtPayload } from './interfaces/jwt-payload.interface'
 
 export interface TokenPair {
@@ -26,14 +27,21 @@ export class TokenService {
     const refreshExpiry = this.configService.get<string>('jwt.refreshExpiry', '7d')
     const refreshSecret = this.configService.get<string>('jwt.refreshSecret')
 
-    const accessToken = this.jwtService.sign(payload, {
+    const basePayload: JwtPayload = { sub: payload.sub, email: payload.email }
+
+    const accessToken = this.jwtService.sign(basePayload, {
       expiresIn: accessExpiry,
     })
 
-    const refreshToken = this.jwtService.sign(payload, {
-      secret: refreshSecret,
-      expiresIn: refreshExpiry,
-    })
+    // Include a random jti so every refresh token is unique even when minted
+    // within the same second for the same user.
+    const refreshToken = this.jwtService.sign(
+      { ...basePayload, jti: uuidv4() },
+      {
+        secret: refreshSecret,
+        expiresIn: refreshExpiry,
+      },
+    )
 
     // Parse expiry to seconds for response
     const expiresIn = this.parseExpiryToSeconds(accessExpiry)

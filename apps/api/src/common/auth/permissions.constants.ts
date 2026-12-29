@@ -106,6 +106,10 @@ export const PERMISSIONS = {
     summary: 'ai.summary',
     insight: 'ai.insight',
   },
+  portal: {
+    read: 'portal.read',
+    manage: 'portal.manage',
+  },
 } as const
 
 export type PermissionKey =
@@ -124,15 +128,10 @@ export const ADMIN_ROLE_PERMISSIONS: string[] = ALL_PERMISSIONS.filter(
 
 export const MEMBER_ROLE_PERMISSIONS: string[] = [
   PERMISSIONS.workspace.read,
-  PERMISSIONS.organization.read,
   PERMISSIONS.team.read,
   PERMISSIONS.member.read,
   PERMISSIONS.role.read,
-  PERMISSIONS.project.create,
   PERMISSIONS.project.read,
-  PERMISSIONS.project.update,
-  PERMISSIONS.project.member_add,
-  PERMISSIONS.project.member_remove,
   PERMISSIONS.task.create,
   PERMISSIONS.task.read,
   PERMISSIONS.task.update,
@@ -142,17 +141,9 @@ export const MEMBER_ROLE_PERMISSIONS: string[] = [
   PERMISSIONS.comment.read,
   PERMISSIONS.comment.update,
   PERMISSIONS.comment.delete,
-  PERMISSIONS.goal.create,
   PERMISSIONS.goal.read,
-  PERMISSIONS.goal.update,
-  PERMISSIONS.goal.progress_update,
-  PERMISSIONS.goal.complete,
   PERMISSIONS.workflow.read,
-  PERMISSIONS.timeline.create,
   PERMISSIONS.timeline.read,
-  PERMISSIONS.timeline.update,
-  PERMISSIONS.dashboard.read,
-  PERMISSIONS.dashboard.metrics,
   PERMISSIONS.activity.read,
   PERMISSIONS.note.create,
   PERMISSIONS.note.read,
@@ -161,11 +152,11 @@ export const MEMBER_ROLE_PERMISSIONS: string[] = [
   PERMISSIONS.docs.create,
   PERMISSIONS.docs.read,
   PERMISSIONS.docs.update,
-  PERMISSIONS.docs.delete,
   PERMISSIONS.ai.chat,
   PERMISSIONS.ai.read,
   PERMISSIONS.ai.summary,
   PERMISSIONS.ai.insight,
+  PERMISSIONS.portal.read,
 ]
 
 export const VIEWER_ROLE_PERMISSIONS: string[] = [
@@ -186,4 +177,5 @@ export const VIEWER_ROLE_PERMISSIONS: string[] = [
   PERMISSIONS.note.read,
   PERMISSIONS.docs.read,
   PERMISSIONS.ai.read,
+  PERMISSIONS.portal.read,
 ]

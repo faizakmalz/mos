@@ -37,6 +37,21 @@ export interface WorkspaceSettings {
   enabledModules: string[]
 }
 
+export interface WorkspaceUsage {
+  plan: string
+  planLabel: string
+  monthlyPriceIdr: number
+  usage: {
+    activeMembers: number
+    activeProjects: number
+  }
+  limits: {
+    maxMembers: number
+    maxActiveProjects: number | null
+    storageLimitGb: number
+  }
+}
+
 export const workspaceApi = {
   create: (data: { name: string; slug: string; industry?: string; timezone?: string; locale?: string }) =>
     apiClient.post<ApiSuccessResponse<Workspace>>('/workspaces', data),
@@ -56,4 +71,6 @@ export const workspaceApi = {
 
   getMembers: (id: string) =>
     apiClient.get<ApiSuccessResponse<WorkspaceMember[]>>(`/workspaces/${id}/members`),
+  getUsage: (id: string) =>
+    apiClient.get<ApiSuccessResponse<WorkspaceUsage>>(`/workspaces/${id}/usage`),
 }

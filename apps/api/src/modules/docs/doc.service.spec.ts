@@ -1,4 +1,4 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common'
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common'
 import { DocService } from './doc.service'
 import type { DocEntity } from './entities/doc.entity'
 
@@ -160,5 +160,43 @@ describe('DocService.download', () => {
     repo.findOne.mockResolvedValue(docRow({ fileSize: 777 }))
     storage.getStream.mockResolvedValue({ stream: {} })
     expect((await service.download('doc-1', WS, USER)).size).toBe(777)
+  })
+})
+
+describe('DocService linkable doc helpers', () => {
+  let service: DocService
+  let repo: { find: jest.Mock }
+
+  beforeEach(() => {
+    repo = { find: jest.fn() }
+    service = new DocService(repo as never, { log: jest.fn() } as never, {} as never)
+  })
+
+  it('deduplicates valid shared workspace/project doc IDs', async () => {
+    repo.find.mockResolvedValue([{ id: 'doc-1' }, { id: 'doc-2' }])
+    await expect(service.validateLinkableDocIds(WS, ['doc-1', 'doc-2', 'doc-1'])).resolves.toEqual([
+      'doc-1',
+      'doc-2',
+    ])
+  })
+
+  it('rejects linking private personal docs or missing workspace docs', async () => {
+    repo.find.mockResolvedValue([{ id: 'doc-1' }])
+    await expect(service.validateLinkableDocIds(WS, ['doc-1', 'personal-or-other'])).rejects.toBeInstanceOf(
+      BadRequestException,
+    )
+  })
+
+  it('resolves doc summaries into a lookup map cleanly', async () => {
+    repo.find.mockResolvedValue([
+      { id: 'doc-1', title: 'RAB', type: 'xlsx', projectId: 'p1' },
+    ])
+    const map = await service.resolveDocLinksMap(WS, ['doc-1'])
+    expect(map.get('doc-1')).toEqual({
+      id: 'doc-1',
+      title: 'RAB',
+      type: 'xlsx',
+      projectId: 'p1',
+    })
   })
 })

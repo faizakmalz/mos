@@ -421,4 +421,28 @@ describe('WorkflowService', () => {
       expect(stateRepo.createQueryBuilder).not.toHaveBeenCalled()
     })
   })
+
+  describe('validateTransition & updateState', () => {
+    it('allows free-flow moves when workflow declares zero transitions', async () => {
+      transitionRepo.findOne.mockResolvedValue(null)
+      stateRepo.findOne.mockResolvedValue({ id: 's2', workflowId: WF, workspaceId: WS })
+
+      await expect(service.validateTransition(WF, 's1', 's2', WS)).resolves.toBe(true)
+    })
+
+    it('updates workflow state name and statusCategory cleanly', async () => {
+      workflowRepo.findOne.mockResolvedValue({ id: WF, entityType: 'task' })
+      stateRepo.findOne.mockResolvedValue({ id: 's1', name: 'Old', workflowId: WF, workspaceId: WS })
+      stateRepo.find.mockResolvedValue([{ id: 's1', name: 'Old' }])
+
+      const updated = await service.updateState(WF, 's1', WS, USER, {
+        name: 'QC Internal',
+        statusCategory: 'review',
+      })
+
+      expect(stateRepo.save).toHaveBeenCalled()
+      expect(updated.name).toBe('QC Internal')
+      expect(updated.statusCategory).toBe('review')
+    })
+  })
 })
